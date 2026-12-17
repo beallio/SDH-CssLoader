@@ -17,7 +17,7 @@ use std::{
     net::{SocketAddr, TcpStream as StdTcpStream},
     path::{Path, PathBuf},
     sync::{Arc, OnceLock, Weak},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::{Mutex, watch};
 
@@ -34,7 +34,7 @@ struct Core {
     ordered_injects: Vec<usize>,
     errors: Vec<Value>,
     class_mappings: HashMap<String, String>,
-    last_mapping_fetch: Option<Instant>,
+    last_mapping_fetch: Option<SystemTime>,
     /// URL and ETag of the mappings now in `class_mappings`.
     mapping_etag: Option<(String, String)>,
     busy: bool,
@@ -1470,8 +1470,11 @@ fn ensure_slash(base_url: &str) -> String {
     }
 }
 
-fn mapping_refresh_due(last_success: Option<Instant>, now: Instant) -> bool {
-    last_success.is_none_or(|last| now.duration_since(last) >= MAPPING_REFRESH_INTERVAL)
+// Unlike Instant on Linux, wall time counts suspend; refresh if the clock went backwards.
+fn mapping_refresh_due(last_success: Option<SystemTime>, now: SystemTime) -> bool {
+    last_success
+        .and_then(|last| now.duration_since(last).ok())
+        .is_none_or(|elapsed| elapsed >= MAPPING_REFRESH_INTERVAL)
 }
 
 fn save_class_mappings(root: &Path, content: &[u8]) -> Result<HashMap<String, String>, String> {
@@ -1510,7 +1513,7 @@ async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
             core.mapping_etag.clone(),
         )
     };
-    if !mapping_refresh_due(last_fetch, Instant::now()) {
+    if !mapping_refresh_due(last_fetch, SystemTime::now()) {
         return false;
     }
     match tokio::task::spawn_blocking(|| {
@@ -1578,7 +1581,7 @@ async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
     .await;
     match fetched {
         Ok(None) => {
-            backend.core.lock().await.last_mapping_fetch = Some(Instant::now());
+            backend.core.lock().await.last_mapping_fetch = Some(SystemTime::now());
             log::info!("CSS translations on the server are unchanged");
             true
         }
@@ -1587,7 +1590,7 @@ async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
                 let mut core = backend.core.lock().await;
                 let changed = core.class_mappings != mappings;
                 core.class_mappings = mappings;
-                core.last_mapping_fetch = Some(Instant::now());
+                core.last_mapping_fetch = Some(SystemTime::now());
                 core.mapping_etag = etag;
                 changed
             };
@@ -1654,7 +1657,7 @@ mod tests {
 
     #[test]
     fn mapping_refresh_resumes_at_the_hourly_deadline() {
-        let fetched = Instant::now();
+        let fetched = SystemTime::UNIX_EPOCH;
         assert!(mapping_refresh_due(None, fetched));
         assert!(!mapping_refresh_due(Some(fetched), fetched));
         assert!(!mapping_refresh_due(
@@ -1669,6 +1672,15 @@ mod tests {
             Some(fetched),
             fetched + MAPPING_REFRESH_INTERVAL + Duration::from_secs(1)
         ));
+    }
+
+    #[test]
+    fn mapping_refresh_counts_wall_time_and_handles_clock_rollback() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2 * 60 * 60);
+        let due = |last| mapping_refresh_due(Some(last), now);
+        assert!(due(now - Duration::from_secs(61 * 60)));
+        assert!(!due(now - Duration::from_secs(59 * 60)));
+        assert!(due(now + Duration::from_secs(60)));
     }
 
     #[test]
