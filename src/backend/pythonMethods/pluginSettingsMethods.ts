@@ -28,6 +28,10 @@ export async function getBetaTranslationsState() {
   return stringStoreRead("beta_translations");
 }
 
+export async function getMappingsFormat() {
+  return (await stringStoreRead("mappings_format")) === "2.2" ? "2.2" : "2.1";
+}
+
 export function toggleWatchState(bool: boolean, onlyThisSession: boolean = false) {
   return callBackend("toggle_watch_state", bool, onlyThisSession);
 }

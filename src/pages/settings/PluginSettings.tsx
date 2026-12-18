@@ -9,6 +9,7 @@ import {
   enableServer,
   toggleWatchState,
   getBetaTranslationsState,
+  getMappingsFormat,
   fetchClassMappings,
 } from "../../backend/pythonMethods/pluginSettingsMethods";
 import { booleanStoreWrite, stringStoreWrite } from "../../backend/pythonMethods/storeUtils";
@@ -19,6 +20,7 @@ export function PluginSettings() {
   const [serverOn, setServerOn] = useState<boolean>(false);
   const [watchOn, setWatchOn] = useState<boolean>(false);
   const [betaTranslationsOn, setBetaTranslationsOn] = useState<string>("-1");
+  const [mappingsFormat, setMappingsFormat] = useState("2.1");
 
   const navPatchEnabled = useMemo(() => !!navPatchInstance, [navPatchInstance]);
 
@@ -43,6 +45,7 @@ export function PluginSettings() {
     void fetchServerState();
     void fetchWatchState();
     void fetchBetaTranslationsState();
+    void getMappingsFormat().then(setMappingsFormat);
   }, []);
 
   function setUnminify(enabled: boolean) {
@@ -71,6 +74,12 @@ export function PluginSettings() {
     await fetchBetaTranslationsState();
   }
 
+  async function changeMappingsFormat(value: string) {
+    await stringStoreWrite("mappings_format", value);
+    setMappingsFormat(await getMappingsFormat());
+    await fetchClassMappings();
+  }
+
   return (
     <div>
       <Focusable>
@@ -84,6 +93,18 @@ export function PluginSettings() {
           label="SteamOS Branch"
           description="Choose the version of SteamOS you are on. This allows us to provide the correct translations for your system."
           onChange={(data) => setBetaTranslations(data.data)}
+        />
+      </Focusable>
+      <Focusable>
+        <DropdownItem
+          rgOptions={[
+            { data: "2.1", label: "2.1 lists (default)" },
+            { data: "2.2", label: "2.2 versioned" },
+          ]}
+          selectedOption={mappingsFormat}
+          label="Mapping format"
+          description="Versioned mappings match your Steam client build and fall back to the 2.1 lists if unavailable."
+          onChange={(data) => changeMappingsFormat(data.data)}
         />
       </Focusable>
       <Focusable>
