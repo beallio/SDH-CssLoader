@@ -1617,12 +1617,13 @@ impl Core {
                 }
                 Err(error) => {
                     // The first switch to 2.2 has no cache yet; the next fetch downloads it.
-                    if self.root.join(HISTORY_CACHE).exists() {
-                        log::warn!("Cannot resolve cached 2.2 mappings: {error}; using 2.1 lists");
-                    } else {
+                    // `exists()` is false on metadata errors too; only a confirmed absence is info.
+                    if matches!(self.root.join(HISTORY_CACHE).try_exists(), Ok(false)) {
                         log::info!(
                             "No cached 2.2 mappings yet; using 2.1 lists until they download"
                         );
+                    } else {
+                        log::warn!("Cannot resolve cached 2.2 mappings: {error}; using 2.1 lists");
                     }
                     self.last_mapping_fetch = None;
                 }
