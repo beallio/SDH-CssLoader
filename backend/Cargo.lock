@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "css-loader-backend"
-version = "2.1.4-rust.2"
+version = "2.1.4-rust.3"
 dependencies = [
  "axum",
  "decky-plugin",
