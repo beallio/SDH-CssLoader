@@ -6,7 +6,7 @@ use browser::Browser;
 use decky_plugin::{Context, Env, serde_json::Value};
 use model::{
     CSS_LOADER_VER, FLAG_KEEP_DEPENDENCIES, FLAG_PRESET, Inject, Theme, default_mappings,
-    dependency_names, load_class_mappings,
+    dependency_names, load_class_mappings, parse_class_mappings,
 };
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{Map, json};
@@ -24,6 +24,21 @@ use tokio::sync::{Mutex, watch};
 static BACKEND: OnceLock<Arc<Backend>> = OnceLock::new();
 const MAX_MANIFEST_VERSION: u64 = 9;
 const MAPPING_REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const HISTORY_URL: &str = "https://beallio.github.io/steamui-watch/mappings.json";
+const HISTORY_CACHE: &str = "mappings.json";
+const LIST_CACHE: &str = "css_translations.json";
+
+#[derive(PartialEq, Eq)]
+struct MappingTarget {
+    version: String,
+    branch: &'static str,
+}
+
+impl MappingTarget {
+    fn key(&self) -> (&str, &str) {
+        (&self.version, self.branch)
+    }
+}
 
 struct Core {
     root: PathBuf,
@@ -36,7 +51,10 @@ struct Core {
     class_mappings: HashMap<String, String>,
     last_mapping_fetch: Option<SystemTime>,
     /// URL and ETag of the mappings now in `class_mappings`.
-    mapping_etag: Option<(String, String)>,
+    mapping_etag: Option<(&'static str, String)>,
+    observed_version: Option<String>,
+    /// Last requested 2.2 client, including attempts that needed the 2.1 fallback.
+    mapping_target: Option<MappingTarget>,
     busy: bool,
     server_enabled: bool,
     watcher: Option<RecommendedWatcher>,
@@ -83,6 +101,8 @@ impl Backend {
                 class_mappings: HashMap::new(),
                 last_mapping_fetch: None,
                 mapping_etag: None,
+                observed_version: None,
+                mapping_target: None,
                 busy: false,
                 server_enabled: false,
                 watcher: None,
@@ -110,6 +130,8 @@ impl Backend {
                 class_mappings: HashMap::new(),
                 last_mapping_fetch: None,
                 mapping_etag: None,
+                observed_version: None,
+                mapping_target: None,
                 busy: false,
                 server_enabled: false,
                 watcher: None,
@@ -119,10 +141,7 @@ impl Backend {
             browser: Browser::new(),
             ready,
         });
-        let mappings =
-            load_class_mappings(&backend.core.lock().await.root.join("css_translations.json"))
-                .unwrap_or_default();
-        backend.core.lock().await.class_mappings = mappings;
+        backend.core.lock().await.load_cached_mappings();
         backend.load(false).await?;
         Ok(backend)
     }
@@ -137,17 +156,7 @@ impl Backend {
     }
 
     async fn initialize(self: &Arc<Self>) -> Result<(), String> {
-        {
-            let mut core = self.core.lock().await;
-            let mapping_path = core.root.join("css_translations.json");
-            match load_class_mappings(&mapping_path) {
-                Ok(mappings) => core.class_mappings = mappings,
-                Err(error) if mapping_path.exists() => {
-                    log::warn!("Failed to load css translations from local file: {error}")
-                }
-                _ => log::info!("Failed to get css translations from local file"),
-            }
-        }
+        self.core.lock().await.load_cached_mappings();
         log::info!("Initializing css loader; max manifest version: {CSS_LOADER_VER}");
         self.create_steam_symlink().await;
         self.load(false).await?;
@@ -492,6 +501,21 @@ impl Backend {
     async fn fetch_mappings(&self) -> Value {
         let _ = fetch_class_mappings(self, true).await;
         result(true, "Success")
+    }
+
+    // A Steam restart replaces the CEF connection, not this backend. Do not wait for
+    // an in-flight download to apply the local history to the new client.
+    async fn observe_steam_client(&self, package_cl: Option<String>) -> bool {
+        let changed = {
+            let mut core = self.core.lock().await;
+            // Keep the fallback with this observation instead of rereading it on refresh ticks.
+            core.observed_version = package_cl.or_else(|| steam_log_version(&core.steam));
+            core.refresh_cached_target()
+        };
+        if changed {
+            self.reset(true).await;
+        }
+        changed
     }
 
     async fn force_reinject(&self, target_id: &str) {
@@ -1477,14 +1501,166 @@ fn mapping_refresh_due(last_success: Option<SystemTime>, now: SystemTime) -> boo
         .is_none_or(|elapsed| elapsed >= MAPPING_REFRESH_INTERVAL)
 }
 
-fn save_class_mappings(root: &Path, content: &[u8]) -> Result<HashMap<String, String>, String> {
+fn mapping_branch(steam: &Path, beta_override: &str) -> &'static str {
+    let auto = beta_override.trim().is_empty() || matches!(beta_override, "-1" | "auto");
+    if matches!(beta_override, "1" | "true")
+        || (auto
+            && fs::read_to_string(steam.join("package/beta"))
+                .is_ok_and(|branch| branch.trim() != "steamdeck_stable"))
+    {
+        "beta"
+    } else {
+        "stable"
+    }
+}
+
+fn valid_steam_version(version: &str) -> bool {
+    !version.is_empty() && version.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn steam_log_version(steam: &Path) -> Option<String> {
+    let log = fs::read(steam.join("logs/console_log.txt")).ok()?;
+    log.rsplit(|byte| *byte == b'\n').find_map(|line| {
+        let line = std::str::from_utf8(line).ok()?.strip_prefix('[')?;
+        let (_, version) = line.split_once("] Client version: ")?;
+        let version = version.trim();
+        valid_steam_version(version).then(|| version.to_owned())
+    })
+}
+
+fn cached_history(root: &Path, target: &MappingTarget) -> Result<HashMap<String, String>, String> {
+    let content = fs::read(root.join(HISTORY_CACHE)).map_err(|e| e.to_string())?;
+    parse_class_mappings(&content, Some(target.key()))
+}
+
+fn save_class_mappings(
+    root: &Path,
+    content: &[u8],
+    target: Option<&MappingTarget>,
+) -> Result<HashMap<String, String>, String> {
+    let mappings = parse_class_mappings(content, target.map(MappingTarget::key))?;
+    let cache = if target.is_some() {
+        HISTORY_CACHE
+    } else {
+        LIST_CACHE
+    };
     let mut candidate = tempfile::NamedTempFile::new_in(root).map_err(|e| e.to_string())?;
     candidate.write_all(content).map_err(|e| e.to_string())?;
-    let mappings = load_class_mappings(candidate.path())?;
     candidate
-        .persist(root.join("css_translations.json"))
+        .persist(root.join(cache))
         .map_err(|e| e.error.to_string())?;
     Ok(mappings)
+}
+
+impl Core {
+    fn requested_target(&self) -> Option<MappingTarget> {
+        let settings = read_store(&self.root).ok()?;
+        if settings.get("mappings_format")?.as_str() != "2.2" {
+            return None;
+        }
+        let beta = settings.get("beta_translations").map_or("", String::as_str);
+        Some(MappingTarget {
+            branch: mapping_branch(&self.steam, beta),
+            version: self
+                .observed_version
+                .clone()
+                .unwrap_or_else(|| model::LATEST_STEAM_VERSION.to_owned()),
+        })
+    }
+
+    fn replace_mappings(&mut self, mappings: HashMap<String, String>) -> bool {
+        if self.class_mappings == mappings {
+            return false;
+        }
+        self.class_mappings = mappings;
+        true
+    }
+
+    fn load_cached_lists(&mut self) -> bool {
+        let path = self.root.join(LIST_CACHE);
+        match load_class_mappings(&path) {
+            Ok(mappings) => {
+                self.mapping_etag = None;
+                self.replace_mappings(mappings)
+            }
+            Err(error) => {
+                if path.exists() {
+                    log::warn!("Failed to load css translations from local file: {error}");
+                } else {
+                    log::info!("Failed to get css translations from local file");
+                }
+                false
+            }
+        }
+    }
+
+    fn load_cached_mappings(&mut self) {
+        self.mapping_target = self.requested_target();
+        self.resolve_cached_mappings();
+    }
+
+    fn refresh_cached_target(&mut self) -> bool {
+        let target = self.requested_target();
+        if self.mapping_target == target {
+            return false;
+        }
+        self.mapping_target = target;
+        self.resolve_cached_mappings()
+    }
+
+    fn resolve_cached_mappings(&mut self) -> bool {
+        if let Some(target) = &self.mapping_target {
+            match cached_history(&self.root, target) {
+                Ok(mappings) => {
+                    self.mapping_etag.take_if(|(url, _)| *url != HISTORY_URL);
+                    return self.replace_mappings(mappings);
+                }
+                Err(error) => {
+                    log::warn!("Cannot resolve cached 2.2 mappings: {error}; using 2.1 lists");
+                    self.last_mapping_fetch = None;
+                }
+            }
+        }
+        // A stale history ETag must not validate a map built for another client,
+        // even when there isn't a cached list to replace it with.
+        self.mapping_etag = None;
+        self.load_cached_lists()
+    }
+
+    fn apply_mapping_response(
+        &mut self,
+        url: &'static str,
+        content: Option<&[u8]>,
+        etag: Option<String>,
+    ) -> Result<bool, String> {
+        // Tabs may have reattached or the branch may have changed during the request.
+        let target = if url == HISTORY_URL {
+            Some(self.requested_target().ok_or("2.2 mappings are disabled")?)
+        } else {
+            None
+        };
+        let mappings = if let Some(content) = content {
+            save_class_mappings(&self.root, content, target.as_ref())?
+        } else if self
+            .mapping_etag
+            .as_ref()
+            .is_some_and(|(source, _)| *source == url)
+            && (target.is_none() || target == self.mapping_target)
+        {
+            self.last_mapping_fetch = Some(SystemTime::now());
+            return Ok(false);
+        } else if let Some(target) = &target {
+            cached_history(&self.root, target)?
+        } else {
+            load_class_mappings(&self.root.join(LIST_CACHE))?
+        };
+        if target.is_some() {
+            self.mapping_target = target;
+        }
+        self.last_mapping_fetch = Some(SystemTime::now());
+        self.mapping_etag = etag.map(|etag| (url, etag));
+        Ok(self.replace_mappings(mappings))
+    }
 }
 
 async fn fetch_mappings_periodically(backend: Weak<Backend>) {
@@ -1500,19 +1676,21 @@ async fn fetch_mappings_periodically(backend: Weak<Backend>) {
 
 async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
     let _fetch = backend.mapping_fetch.lock().await;
-    let (root, beta_override, steam, last_fetch, etag) = {
+    let (versioned, changed, last_fetch) = {
         let mut core = backend.core.lock().await;
         if force {
             core.last_mapping_fetch = None;
         }
+        let changed = core.refresh_cached_target();
         (
-            core.root.clone(),
-            store_read(&core.root, "beta_translations").unwrap_or_default(),
-            core.steam.clone(),
+            core.mapping_target.is_some(),
+            changed,
             core.last_mapping_fetch,
-            core.mapping_etag.clone(),
         )
     };
+    if changed {
+        backend.reset(true).await;
+    }
     if !mapping_refresh_due(last_fetch, SystemTime::now()) {
         return false;
     }
@@ -1530,21 +1708,6 @@ async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
             return false;
         }
     }
-    let beta = match fs::read_to_string(steam.join("package/beta")) {
-        Ok(branch) => !["steamdeck_stable"].contains(&branch.trim()),
-        Err(_) => false,
-    };
-    let translations_url =
-        if ((beta_override.trim().is_empty() || beta_override == "-1" || beta_override == "auto")
-            && beta)
-            || beta_override == "1"
-            || beta_override == "true"
-        {
-            "https://beallio.github.io/steamui-watch/beta.json"
-        } else {
-            "https://beallio.github.io/steamui-watch/stable.json"
-        };
-    log::info!("Fetching CSS mappings from {translations_url}");
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
@@ -1555,51 +1718,32 @@ async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
             return false;
         }
     };
-    let fetched = async {
-        let mut request = client.get(translations_url);
-        if let Some((_, etag)) = etag.as_ref().filter(|(url, _)| url == translations_url) {
-            request = request.header(reqwest::header::IF_NONE_MATCH, etag);
+    let list_url = {
+        let core = backend.core.lock().await;
+        let beta = store_read(&core.root, "beta_translations").unwrap_or_default();
+        match mapping_branch(&core.steam, &beta) {
+            "beta" => "https://beallio.github.io/steamui-watch/beta.json",
+            _ => "https://beallio.github.io/steamui-watch/stable.json",
         }
-        let response = request.send().await.map_err(|e| e.to_string())?;
-        if response.status() == reqwest::StatusCode::NOT_MODIFIED {
-            return Ok(None);
+    };
+    fetch_mapping_feed(backend, &client, versioned, HISTORY_URL, list_url).await
+}
+
+async fn fetch_mapping_feed(
+    backend: &Backend,
+    client: &reqwest::Client,
+    versioned: bool,
+    history_url: &'static str,
+    list_url: &'static str,
+) -> bool {
+    if versioned {
+        match fetch_mapping_file(backend, client, history_url).await {
+            Ok(()) => return true,
+            Err(error) => log::warn!("Failed to load 2.2 mappings: {error}; fetching 2.1 lists"),
         }
-        if response.status() != reqwest::StatusCode::OK {
-            return Err(format!("status {}", response.status()));
-        }
-        let etag = response
-            .headers()
-            .get(reqwest::header::ETAG)
-            .and_then(|value| value.to_str().ok())
-            .map(|value| (translations_url.to_owned(), value.to_owned()));
-        let content = response.bytes().await.map_err(|e| e.to_string())?;
-        if content.iter().all(u8::is_ascii_whitespace) {
-            return Err("Empty response".to_owned());
-        }
-        save_class_mappings(&root, &content).map(|mappings| Some((mappings, etag)))
     }
-    .await;
-    match fetched {
-        Ok(None) => {
-            backend.core.lock().await.last_mapping_fetch = Some(SystemTime::now());
-            log::info!("CSS translations on the server are unchanged");
-            true
-        }
-        Ok(Some((mappings, etag))) => {
-            let changed = {
-                let mut core = backend.core.lock().await;
-                let changed = core.class_mappings != mappings;
-                core.class_mappings = mappings;
-                core.last_mapping_fetch = Some(SystemTime::now());
-                core.mapping_etag = etag;
-                changed
-            };
-            log::info!("Fetched css translations from server");
-            if changed {
-                let _ = backend.reset(true).await;
-            }
-            true
-        }
+    match fetch_mapping_file(backend, client, list_url).await {
+        Ok(()) => true,
         Err(error) => {
             log::warn!("Failed to fetch css translations from server [Error]: {error}");
             false
@@ -1607,11 +1751,212 @@ async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
     }
 }
 
+async fn fetch_mapping_file(
+    backend: &Backend,
+    client: &reqwest::Client,
+    url: &'static str,
+) -> Result<(), String> {
+    log::info!("Fetching CSS mappings from {url}");
+    let cached_etag = backend
+        .core
+        .lock()
+        .await
+        .mapping_etag
+        .as_ref()
+        .filter(|(source, _)| *source == url)
+        .map(|(_, etag)| etag.clone());
+    let mut request = client.get(url);
+    if let Some(etag) = &cached_etag {
+        request = request.header(reqwest::header::IF_NONE_MATCH, etag);
+    }
+    let response = request.send().await.map_err(|e| e.to_string())?;
+    let (content, etag) = match response.status() {
+        reqwest::StatusCode::NOT_MODIFIED => {
+            log::info!("CSS translations on the server are unchanged");
+            (None, cached_etag)
+        }
+        reqwest::StatusCode::OK => {
+            let etag = response
+                .headers()
+                .get(reqwest::header::ETAG)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            let content = response.bytes().await.map_err(|e| e.to_string())?;
+            if content.iter().all(u8::is_ascii_whitespace) {
+                return Err("Empty response".into());
+            }
+            (Some(content), etag)
+        }
+        status => return Err(format!("status {status}")),
+    };
+    let changed =
+        backend
+            .core
+            .lock()
+            .await
+            .apply_mapping_response(url, content.as_deref(), etag)?;
+    if content.is_some() {
+        log::info!("Fetched css translations from server");
+    }
+    if changed {
+        backend.reset(true).await;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    const HISTORY: &[u8] = br#"{
+        "versions":{"10":"stable","20":"beta","30":["stable","beta"]},
+        "module_mappings":{"C":{"name":"Menu","ids":{"10":"1","20":"1","30":"1"},
+            "classname_mappings":{"Item":{"0":"seed","10":"old","20":"preview","30":"current"}}}}
+    }"#;
+
+    #[tokio::test]
+    async fn reattaching_resolves_cached_history_for_the_new_client_and_branch() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("themes");
+        let steam = home.path().join(".steam/steam");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(steam.join("logs")).unwrap();
+        fs::create_dir_all(steam.join("package")).unwrap();
+        fs::write(
+            steam.join("logs/console_log.txt"),
+            "[first] Client version: 30\n[latest] Client version: 10\r\n[unrelated] text",
+        )
+        .unwrap();
+        fs::write(root.join(HISTORY_CACHE), HISTORY).unwrap();
+        store_write(&root, "mappings_format", "2.2").unwrap();
+        let backend = Backend::open_for_tests(root.clone(), "test").await.unwrap();
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "current");
+
+        assert!(backend.observe_steam_client(None).await);
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "old");
+        assert!(backend.observe_steam_client(Some("30".into())).await);
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "current");
+        assert!(backend.observe_steam_client(None).await);
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "old");
+
+        fs::write(steam.join("package/beta"), "steamdeck_publicbeta").unwrap();
+        assert!(backend.observe_steam_client(Some("25".into())).await);
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "preview");
+        store_write(&root, "beta_translations", "0").unwrap();
+        assert!(backend.observe_steam_client(Some("25".into())).await);
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "old");
+    }
+
+    #[tokio::test]
+    async fn not_modified_still_resolves_the_cached_file_for_a_changed_client() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("themes");
+        fs::create_dir(&root).unwrap();
+        store_write(&root, "mappings_format", "2.2").unwrap();
+        let backend = Backend::open_for_tests(root, "test").await.unwrap();
+        let mut core = backend.core.lock().await;
+        let etag = Some("v1".to_owned());
+        core.apply_mapping_response(HISTORY_URL, Some(HISTORY), etag.clone())
+            .unwrap();
+        assert_eq!(core.class_mappings["seed"], "current");
+        core.observed_version = Some("10".into());
+        assert!(
+            core.apply_mapping_response(HISTORY_URL, None, etag)
+                .unwrap()
+        );
+        assert_eq!(core.class_mappings["seed"], "old");
+    }
+
+    #[tokio::test]
+    async fn unresolvable_history_falls_back_to_lists_without_overwriting_either_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("themes");
+        fs::create_dir(&root).unwrap();
+        let lists = br#"{"id":["seed","legacy"]}"#;
+        fs::write(root.join(LIST_CACHE), lists).unwrap();
+        fs::write(root.join(HISTORY_CACHE), HISTORY).unwrap();
+        let backend = Backend::open_for_tests(root.clone(), "test").await.unwrap();
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "legacy");
+        store_write(&root, "mappings_format", "2.2").unwrap();
+        assert!(backend.observe_steam_client(Some("30".into())).await);
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "current");
+        assert!(backend.observe_steam_client(Some("5".into())).await);
+        assert_eq!(backend.core.lock().await.class_mappings["seed"], "legacy");
+
+        let mut core = backend.core.lock().await;
+        let too_new = br#"{"versions":{"50":"stable"},"module_mappings":{
+            "D":{"name":null,"ids":{},"classname_mappings":{"Item":{"50":"different"}}}
+        }}"#;
+        for invalid in [b"{broken".as_slice(), lists.as_slice(), too_new.as_slice()] {
+            assert!(
+                core.apply_mapping_response(HISTORY_URL, Some(invalid), None)
+                    .is_err()
+            );
+        }
+        assert_eq!(fs::read(root.join(LIST_CACHE)).unwrap(), lists);
+        assert_eq!(fs::read(root.join(HISTORY_CACHE)).unwrap(), HISTORY);
+    }
+
+    #[tokio::test]
+    async fn refresh_uses_the_observed_version_without_rereading_the_console_log() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("themes");
+        let steam = home.path().join(".steam/steam");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(steam.join("logs")).unwrap();
+        let log = steam.join("logs/console_log.txt");
+        fs::write(&log, "[first] Client version: 10\n").unwrap();
+        fs::write(root.join(HISTORY_CACHE), HISTORY).unwrap();
+        store_write(&root, "mappings_format", "2.2").unwrap();
+        let backend = Backend::open_for_tests(root, "test").await.unwrap();
+        assert!(backend.observe_steam_client(None).await);
+        fs::write(&log, "[next] Client version: 30\n").unwrap();
+        let mut core = backend.core.lock().await;
+        assert_eq!(
+            core.mapping_target.as_ref().map(MappingTarget::key),
+            Some(("10", "stable"))
+        );
+        assert!(!core.refresh_cached_target());
+        assert_eq!(core.class_mappings["seed"], "old");
+    }
+
+    #[tokio::test]
+    async fn failed_history_and_list_fetch_keeps_the_resolved_map_and_list_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("themes");
+        fs::create_dir(&root).unwrap();
+        let lists = br#"{"id":["seed","legacy"]}"#;
+        fs::write(root.join(LIST_CACHE), lists).unwrap();
+        fs::write(root.join(HISTORY_CACHE), HISTORY).unwrap();
+        store_write(&root, "mappings_format", "2.2").unwrap();
+        let backend = Backend::open_for_tests(root.clone(), "test").await.unwrap();
+        backend.core.lock().await.mapping_etag = Some((HISTORY_URL, "history-etag".into()));
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap();
+        assert!(
+            !fetch_mapping_feed(
+                &backend,
+                &client,
+                true,
+                "http://127.0.0.1:0/history",
+                "http://127.0.0.1:0/list",
+            )
+            .await
+        );
+        let core = backend.core.lock().await;
+        assert_eq!(core.class_mappings["seed"], "current");
+        assert_eq!(
+            core.mapping_etag
+                .as_ref()
+                .map(|(url, etag)| (*url, etag.as_str())),
+            Some((HISTORY_URL, "history-etag"))
+        );
+        assert_eq!(fs::read(root.join(LIST_CACHE)).unwrap(), lists);
+    }
 
     #[test]
     fn rejected_mapping_download_keeps_the_working_cache() {
@@ -1630,7 +1975,7 @@ mod tests {
             br#"{"id":["old",false]}"#,
         ];
         for content in invalid {
-            assert!(save_class_mappings(dir.path(), content).is_err());
+            assert!(save_class_mappings(dir.path(), content, None).is_err());
             assert_eq!(fs::read(&cache).unwrap(), original);
         }
         assert_eq!(
@@ -1646,7 +1991,7 @@ mod tests {
         fs::write(&cache, br#"{"id":["old","previous"]}"#).unwrap();
         let updated = br#"{"id":["old","middle","latest"]}"#;
         assert_eq!(
-            save_class_mappings(dir.path(), updated).unwrap(),
+            save_class_mappings(dir.path(), updated, None).unwrap(),
             HashMap::from([
                 ("old".to_owned(), "latest".to_owned()),
                 ("middle".to_owned(), "latest".to_owned()),

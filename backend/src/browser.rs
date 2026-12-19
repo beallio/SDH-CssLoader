@@ -290,6 +290,19 @@ fn preload_script(styles: &IndexMap<String, String>) -> String {
     )
 }
 
+fn steam_package_cl(href: &str) -> Option<String> {
+    // Browser tabs can also contain arbitrary web pages. Only trust Steam's own UI.
+    if !href.starts_with("https://steamloopback.host/") {
+        return None;
+    }
+    reqwest::Url::parse(href)
+        .ok()?
+        .query_pairs()
+        .find_map(|(key, value)| {
+            (key == "PACKAGE_CL" && crate::valid_steam_version(&value)).then(|| value.into_owned())
+        })
+}
+
 #[derive(Clone, Debug)]
 struct Tab {
     id: String,
@@ -599,6 +612,10 @@ impl Browser {
         backend: Weak<Backend>,
     ) {
         let started = Instant::now();
+        if let Some(backend) = backend.upgrade() {
+            // The previous connection's PACKAGE_CL is stale until Steam reports it again.
+            backend.observe_steam_client(None).await;
+        }
         let (mut sink, mut source) = stream.split();
         let (tx, mut outgoing) = mpsc::unbounded_channel();
         let (events, _) = broadcast::channel(500);
@@ -1040,6 +1057,15 @@ impl Browser {
         }
         log::info!("Connected to tab: {}", short_title(&title));
         if let Some(backend) = backend.upgrade() {
+            // The Big Picture target can be about:blank; use the evaluated document URL.
+            if let Some(version) = value
+                .get("url")
+                .and_then(Value::as_str)
+                .and_then(steam_package_cl)
+                && backend.observe_steam_client(Some(version)).await
+            {
+                return; // The mapping reset already reinjected all tabs, including this one.
+            }
             backend.force_reinject(id).await;
         }
     }
@@ -1438,6 +1464,24 @@ mod tests {
     use std::sync::{LazyLock, Mutex as StdMutex};
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
+
+    #[test]
+    fn package_cl_only_comes_from_the_steam_document_query() {
+        assert_eq!(
+            steam_package_cl("https://steamloopback.host/index.html?x=1&PACKAGE_CL=1797451042#app")
+                .as_deref(),
+            Some("1797451042")
+        );
+        for url in [
+            "about:blank?PACKAGE_CL=10",
+            "https://steamloopback.host.example/index.html?PACKAGE_CL=10",
+            "https://steamloopback.host/index.html#?PACKAGE_CL=10",
+            "https://steamloopback.host/index.html?PACKAGE_CL=",
+            "https://steamloopback.host/index.html?PACKAGE_CL=invalid",
+        ] {
+            assert_eq!(steam_package_cl(url), None);
+        }
+    }
 
     /// Every log line of the test process. The connection footer names nothing a parallel test could
     /// not also produce, so the tests that open connections take turns instead of filtering.

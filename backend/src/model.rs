@@ -2,7 +2,7 @@ use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -835,12 +835,27 @@ pub fn default_mappings() -> IndexMap<String, Vec<String>> {
     .collect()
 }
 
+pub(crate) const LATEST_STEAM_VERSION: &str = "99999999999999";
+
 pub fn load_class_mappings(path: &Path) -> Result<HashMap<String, String>, String> {
-    let value: Value = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    parse_class_mappings(&fs::read(path).map_err(|e| e.to_string())?, None)
+}
+
+pub(crate) fn parse_class_mappings(
+    content: &[u8],
+    versioned_for: Option<(&str, &str)>,
+) -> Result<HashMap<String, String>, String> {
+    let value: Value = serde_json::from_slice(content).map_err(|e| e.to_string())?;
     let object = value
         .as_object()
         .ok_or_else(|| "CSS translations are not a JSON object".to_owned())?;
+    if object.contains_key("versions") && object.contains_key("module_mappings") {
+        let (version, branch) = versioned_for.unwrap_or((LATEST_STEAM_VERSION, "stable"));
+        return resolve_versioned_mappings(&value, version, branch);
+    }
+    if versioned_for.is_some() {
+        return Err("Expected a 2.2 mapping history".into());
+    }
     if object.is_empty() {
         return Err("CSS translations are empty".to_owned());
     }
@@ -859,6 +874,132 @@ pub fn load_class_mappings(path: &Path) -> Result<HashMap<String, String>, Strin
                 .ok_or_else(|| format!("CSS translation '{uid}' contains a non-string class"))?;
             result.insert(old.to_owned(), latest.to_owned());
         }
+    }
+    Ok(result)
+}
+
+fn closest<'a>(
+    history: &'a Map<String, Value>,
+    same_branch: &HashMap<&str, i64>,
+    target: &str,
+) -> Option<(&'a String, &'a Value)> {
+    if let Some(exact) = history.get_key_value(target) {
+        return Some(exact);
+    }
+    let target = target.parse::<i64>().ok()?;
+    // A single pass gives the first entry of a stable descending numeric sort.
+    history
+        .iter()
+        .rev()
+        .filter_map(|entry| Some((*same_branch.get(entry.0.as_str())?, entry)))
+        .filter(|(version, _)| *version < target)
+        .max_by_key(|(version, _)| *version)
+        .map(|(_, entry)| entry)
+}
+
+fn resolve_versioned_mappings(
+    value: &Value,
+    client_version: &str,
+    branch: &str,
+) -> Result<HashMap<String, String>, String> {
+    let versions = value["versions"]
+        .as_object()
+        .ok_or("CSS mapping versions must be an object")?;
+    let mut same_branch = HashMap::new();
+    for (key, branches) in versions {
+        let Ok(number) = key.parse::<i64>() else {
+            continue;
+        };
+        let same = match branches {
+            Value::String(name) => name.contains(branch),
+            Value::Array(names) if names.iter().all(Value::is_string) => {
+                names.iter().any(|name| name == branch)
+            }
+            _ => return Err(format!("Invalid branches for Steam version '{key}'")),
+        };
+        if same {
+            same_branch.insert(key.as_str(), number);
+        }
+    }
+    let client_version = if client_version.is_empty() {
+        LATEST_STEAM_VERSION
+    } else {
+        client_version
+    };
+    let (root, _) = closest(versions, &same_branch, client_version)
+        .ok_or_else(|| format!("No mappings for Steam {client_version} ({branch})"))?;
+    let modules = value["module_mappings"]
+        .as_object()
+        .ok_or("CSS module mappings must be an object")?;
+    let mut result = HashMap::new();
+    let mut protected = HashSet::new();
+    // Encounter order matters: later properties and modules own duplicate aliases.
+    for (chain, module) in modules {
+        let name = match &module["name"] {
+            Value::String(name) => Some(name).filter(|name| !name.is_empty()),
+            Value::Null => None,
+            _ => return Err(format!("Invalid name for CSS module '{chain}'")),
+        };
+        let current = module["ids"]
+            .as_object()
+            .ok_or_else(|| format!("Invalid IDs for CSS module '{chain}'"))?
+            .contains_key(root);
+        let properties = module["classname_mappings"]
+            .as_object()
+            .ok_or_else(|| format!("Invalid properties for CSS module '{chain}'"))?;
+        for (prop, history) in properties {
+            let history = history
+                .as_object()
+                .ok_or_else(|| format!("Invalid history for '{chain}_{prop}'"))?;
+            let target = closest(history, &same_branch, root)
+                .map(|(_, value)| value)
+                .or_else(|| history.values().next_back())
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("Missing target for '{chain}_{prop}'"))?;
+            for class in history.values() {
+                let alias = class
+                    .as_str()
+                    .ok_or_else(|| format!("Non-string class for '{chain}_{prop}'"))?;
+                if alias != target {
+                    result.insert(alias.to_owned(), target.to_owned());
+                }
+            }
+            if let Some(name) = name {
+                result.insert(format!("{name}_{prop}"), target.to_owned());
+            }
+            result.insert(format!("_{chain}_{prop}"), target.to_owned());
+            if current
+                && !target.is_empty()
+                && !target.as_bytes()[0].is_ascii_digit()
+                && !target.contains(' ')
+            {
+                protected.insert(target);
+            }
+        }
+    }
+    if result.is_empty() {
+        return Err("CSS mapping history is empty".into());
+    }
+    if let Some(literals) = value.get("literals") {
+        let literals = literals
+            .as_object()
+            .ok_or("CSS mapping literals must be an object")?;
+        let classes = if same_branch.contains_key(root.as_str()) {
+            literals.get(&format!("{root}.{branch}"))
+        } else {
+            // An exact root can be a build of the other branch only; use that build's list.
+            ["stable", "beta"]
+                .iter()
+                .find_map(|other| literals.get(&format!("{root}.{other}")))
+        };
+        if let Some(classes) = classes {
+            for class in classes.as_array().ok_or("Invalid CSS mapping literals")? {
+                protected.insert(class.as_str().ok_or("Invalid CSS mapping literal")?);
+            }
+        }
+    }
+    for class in protected {
+        result.remove(class);
     }
     Ok(result)
 }
@@ -931,6 +1072,103 @@ pub fn now_seconds() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versioned_mappings_prefer_exact_even_on_the_other_branch() {
+        let file = json!({
+            "versions": {"9": "stable", "10": ["beta"], "12": ["stable", "beta"]},
+            "module_mappings": {"C": {"name": "Menu", "ids": {"10": "42"},
+                "classname_mappings": {"Item": {"0": "seed", "9": "old", "10": "other", "12": "new"}}}}
+        });
+        let mappings = resolve_versioned_mappings(&file, "10", "stable").unwrap();
+        assert_eq!(mappings["seed"], "other");
+        assert_eq!(mappings["Menu_Item"], "other");
+        assert_eq!(mappings["_C_Item"], "other");
+        assert_eq!(mappings["new"], "other");
+        assert!(!mappings.contains_key("other"));
+    }
+
+    #[test]
+    fn versioned_mappings_select_the_newest_older_same_branch_root_and_property() {
+        let file = json!({
+            "versions": {"12": "stable", "9": "stable", "14": "stable", "11": "beta",
+                         "13": "beta", "unknown": "stable", "8": "stable"},
+            "module_mappings": {"C": {"name": null, "ids": {}, "classname_mappings": {
+                "Root": {"9": "nine", "12": "twelve", "13": "thirteen", "14": "fourteen"},
+                "Older": {"9": "nine", "11": "eleven", "8": "eight", "abc": "seed"},
+                "Last": {"14": "future", "0": "last-in-file"}
+            }}}
+        });
+        let mappings = resolve_versioned_mappings(&file, "012", "stable").unwrap();
+        assert_eq!(mappings["_C_Root"], "nine");
+        let mappings = resolve_versioned_mappings(&file, "12", "stable").unwrap();
+        assert_eq!(mappings["_C_Older"], "nine");
+        assert_eq!(mappings["seed"], "nine");
+        assert_eq!(mappings["_C_Last"], "last-in-file");
+        assert!(resolve_versioned_mappings(&file, "7", "stable").is_err());
+    }
+
+    #[test]
+    fn mapping_format_detection_and_sentinel_match_the_latest_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mappings.json");
+        fs::write(&path, br#"{"id":["seed","old","_C_Item","latest"]}"#).unwrap();
+        let lists = load_class_mappings(&path).unwrap();
+        fs::write(
+            &path,
+            br#"{"versions":{"9":"stable","12":["stable"],"15":["beta"]},
+                "module_mappings":{"C":{"name":null,"ids":{},
+                "classname_mappings":{"Item":{"0":"seed","9":"old","12":"latest"}}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(load_class_mappings(&path).unwrap(), lists);
+    }
+
+    #[test]
+    fn later_aliases_win_but_literals_and_current_classes_are_protected() {
+        let file = json!({
+            "versions": {"10": ["beta", "stable"]},
+            "literals": {"10.stable": ["literal"], "10.beta": ["shared"]},
+            "module_mappings": {
+                "Z": {"name": "Menu", "ids": {"10": "1"}, "classname_mappings": {
+                    "Current": {"10": "live", "0": "shared"},
+                    "Size": {"10": "42px"}, "Compound": {"10": "two classes"}
+                }},
+                "B": {"name": null, "ids": {"9": "2"}, "classname_mappings": {
+                    "Old": {"10": "retired"}
+                }},
+                "A": {"name": null, "ids": {}, "classname_mappings": {
+                    "Z": {"0": "shared", "10": "middle"},
+                    "A": {"0": "shared", "1": "live", "2": "literal", "3": "retired",
+                          "4": "42px", "5": "two classes", "10": "last"}
+                }}
+            }
+        });
+        let mappings = resolve_versioned_mappings(&file, "11", "stable").unwrap();
+        assert_eq!(mappings["shared"], "last");
+        assert_eq!(mappings["retired"], "last");
+        assert_eq!(mappings["42px"], "last");
+        assert_eq!(mappings["two classes"], "last");
+        assert!(!mappings.contains_key("literal"));
+        assert!(!mappings.contains_key("live"));
+    }
+
+    #[test]
+    fn forced_branch_uses_the_exact_root_builds_literals() {
+        let file = json!({
+            "versions": {"20": ["beta"], "100": ["stable"]},
+            "literals": {"20.beta": ["plain20"], "100.stable": ["plain100"]},
+            "module_mappings": {"C": {"name": null, "ids": {}, "classname_mappings": {
+                "Title": {"0": "plain20", "1": "plain100", "20": "b", "100": "s"}
+            }}}
+        });
+        let forced_stable = resolve_versioned_mappings(&file, "20", "stable").unwrap();
+        assert!(!forced_stable.contains_key("plain20"));
+        assert_eq!(forced_stable["plain100"], "b");
+        let forced_beta = resolve_versioned_mappings(&file, "100", "beta").unwrap();
+        assert!(!forced_beta.contains_key("plain100"));
+        assert_eq!(forced_beta["plain20"], "s");
+    }
 
     #[test]
     fn rejects_cyclic_tab_aliases() {
