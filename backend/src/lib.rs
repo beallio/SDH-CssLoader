@@ -1584,10 +1584,11 @@ impl Core {
                 self.replace_mappings(mappings)
             }
             Err(error) => {
-                if path.exists() {
-                    log::warn!("Failed to load css translations from local file: {error}");
-                } else {
+                // `exists()` is false on metadata errors too; only a confirmed absence is info.
+                if matches!(path.try_exists(), Ok(false)) {
                     log::info!("Failed to get css translations from local file");
+                } else {
+                    log::warn!("Failed to load css translations from local file: {error}");
                 }
                 false
             }
