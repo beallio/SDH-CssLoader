@@ -984,7 +984,15 @@ fn resolve_versioned_mappings(
         let literals = literals
             .as_object()
             .ok_or("CSS mapping literals must be an object")?;
-        if let Some(classes) = literals.get(&format!("{root}.{branch}")) {
+        let classes = if same_branch.contains_key(root.as_str()) {
+            literals.get(&format!("{root}.{branch}"))
+        } else {
+            // An exact root can be a build of the other branch only; use that build's list.
+            ["stable", "beta"]
+                .iter()
+                .find_map(|other| literals.get(&format!("{root}.{other}")))
+        };
+        if let Some(classes) = classes {
             for class in classes.as_array().ok_or("Invalid CSS mapping literals")? {
                 protected.insert(class.as_str().ok_or("Invalid CSS mapping literal")?);
             }
@@ -1143,6 +1151,23 @@ mod tests {
         assert_eq!(mappings["two classes"], "last");
         assert!(!mappings.contains_key("literal"));
         assert!(!mappings.contains_key("live"));
+    }
+
+    #[test]
+    fn forced_branch_uses_the_exact_root_builds_literals() {
+        let file = json!({
+            "versions": {"20": ["beta"], "100": ["stable"]},
+            "literals": {"20.beta": ["plain20"], "100.stable": ["plain100"]},
+            "module_mappings": {"C": {"name": null, "ids": {}, "classname_mappings": {
+                "Title": {"0": "plain20", "1": "plain100", "20": "b", "100": "s"}
+            }}}
+        });
+        let forced_stable = resolve_versioned_mappings(&file, "20", "stable").unwrap();
+        assert!(!forced_stable.contains_key("plain20"));
+        assert_eq!(forced_stable["plain100"], "b");
+        let forced_beta = resolve_versioned_mappings(&file, "100", "beta").unwrap();
+        assert!(!forced_beta.contains_key("plain100"));
+        assert_eq!(forced_beta["plain20"], "s");
     }
 
     #[test]
