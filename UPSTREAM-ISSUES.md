@@ -1,9 +1,9 @@
 # Problems we found in upstream projects
 
-Written 2026-10-21, updated 2026-12-19 (problems 13 to 19). This file lists problems that we found in upstream projects while we worked on the CSS Loader fork and on the [steamui-watch](https://github.com/beallio/steamui-watch) mapping feeds:
+Written 2026-10-21, updated 2026-12-19 (problems 13 to 19) and 2026-12-20 (problem 20). This file lists problems that we found in upstream projects while we worked on the CSS Loader fork and on the [steamui-watch](https://github.com/beallio/steamui-watch) mapping feeds:
 
 - **CSS Loader** ([DeckThemes/SDH-CssLoader](https://github.com/DeckThemes/SDH-CssLoader)). We checked `main` at commit [`2951501`](https://github.com/DeckThemes/SDH-CssLoader/commit/295150180e278fac6c3f45e2295f1ff1f28f92f8). The latest upstream release is still v2.1.2 (7 July 2024). For the unreleased 2.2 mapping format, we checked the `dev` branch at commit [`4a10c2d`](https://github.com/DeckThemes/SDH-CssLoader/tree/4a10c2d79ae15d37b6849b1172cc1edcee4818ae).
-- **CSS Loader mappings** ([DeckThemes/CSSLoader-Mappings](https://github.com/DeckThemes/CSSLoader-Mappings)), pipeline at commit `2db147c`, and the feeds it publishes at `https://api.deckthemes.com/{stable,beta,mappings}.json`. We checked the live feeds on 2026-12-18 and 2026-12-19 (Steam Deck client 1797451042).
+- **CSS Loader mappings** ([DeckThemes/CSSLoader-Mappings](https://github.com/DeckThemes/CSSLoader-Mappings)), pipeline at commit `2db147c` (problem 20: [`4f3eb14`](https://github.com/DeckThemes/CSSLoader-Mappings/commit/4f3eb14002b70f727913132b1beab1de9bf06051)), and the feeds it publishes at `https://api.deckthemes.com/{stable,beta,mappings}.json`. We checked the live feeds on 2026-12-18 and 2026-12-19 (Steam Deck client 1797451042).
 - **Decky Loader** ([SteamDeckHomebrew/decky-loader](https://github.com/SteamDeckHomebrew/decky-loader)), version 3.3.0.
 
 Problems that come only from our Rust port are not in this list.
@@ -27,6 +27,7 @@ Problems that come only from our Rust port are not in this list.
 | 13 | CSS Loader mappings | The feeds translate Steam's plain (literal) class names, so some theme rules stop matching or match the wrong elements | Live feeds; Steam code; test on VM | None | steamui-watch never translates a build's literal classes |
 | 14 | CSS Loader mappings | Stable and beta feeds differ in 52 lists, although both branches run the same Steam build | Live feeds | None | steamui-watch builds both branches from the same data |
 | 15 | CSS Loader mappings | Fewer theme class names reach a current Steam class | Live feeds; catalog scan | None | steamui-watch history repairs ([#62](https://github.com/beallio/steamui-watch/pull/62), [#63](https://github.com/beallio/steamui-watch/pull/63)) |
+| 20 | CSS Loader mappings | Some names resolve to the class of a different property or module (twin swaps) | Pipeline output; Steam code | None | steamui-watch Vite matcher and reviewed pairs |
 | 16 | CSS Loader (2.2, `dev`) | The 2.2 resolver can change a class that the current Steam build uses | Source; test with our file | None | Fork never translates current or literal classes |
 | 17 | CSS Loader (2.2, `dev`) | Version lookup edge cases: an exact version wins on the wrong branch, and a missing match uses the last JSON value | Source only | None | Same lookup, plus the build's own literal list |
 | 18 | CSS Loader (2.2, `dev`) | Mappings are not resolved again after a branch change or a Steam update while CSS Loader runs | Source only | None | Fork resolves again on each Steam reconnect and setting change |
@@ -301,6 +302,23 @@ We did not run the 19 themes against the DeckThemes feeds on a device.
 
 **A cause we found in the shared old data:** the old runtime "Save Mappings" dumps left out modules that the Steam bundles contained. This broke module histories. We proved it with 22 SHA-verified Deck bundles and fixed it in steamui-watch [#62](https://github.com/beallio/steamui-watch/pull/62). We did not check whether upstream's rewritten pipeline still has the same gap.
 
+### 20. Some names resolve to the class of a different property or module
+
+**What happens:** For some theme class names, the feed gives a current class that belongs to a different property of the same module (twin swap), or to a different module. A theme rule then styles the wrong element, or no element.
+
+**Evidence (`python3 -m mappings emit` at [`4f3eb14`](https://github.com/DeckThemes/CSSLoader-Mappings/commit/4f3eb14002b70f727913132b1beab1de9bf06051), 2.1 loader rules, Steam client 1797451042, checked 2026-12-20):** the upstream and steamui-watch `stable.json` give different current classes for 75 names (18 class pairs). For each pair, the Valve bundle supports the steamui-watch class:
+
+| Names | DeckThemes gives | Evidence |
+|---|---|---|
+| `library_PreloadThrobber`, `library_IsResizingLeftList`, `library_LibraryContextMenu` and the `basiclibrary_*` twins | The other library module's class | CSS `.vkanknXlxnc-.RwxfguS9Nxc-` and `.vkanknXlxnc-.sDmc15GVHK8-` put these classes on the library container. JS: ``rWn=`vkanknXlxnc-`,iWn=`fXk6dtUE8Qc-` `` and ``bIsResizingGamesList&&`sDmc15GVHK8-` ``. Both feeds give `library_LibraryWindowDivider` the same class, and CSS `.sDmc15GVHK8- .O6-bj2KvXcU-` ties it to the `IsResizingLeftList` class that DeckThemes gives to `basiclibrary` |
+| `footericons_Foreground`; media `LeftGroup`/`RightGroup`; `CameraResetIcon`/`TurnCameraIcon` | The twin property's class | JS declares the classes in the order of the module's Webpack keys. For the camera icons, CSS has one shared rule, so this order is the only evidence |
+| Recording icon `Inner` (`B70ft0fskXDtxOVqwbNFW`) | `Outer` | JS keeps the object ``{…,Outer:c,Inner:l}`` with ``l=`_7O2TjU8g3-k-` ``; Webpack dump 1794536281 has the old name as `Inner` |
+| `ConfigTitleRow` and `CategoriesCtn` | Each other's class | Each class is declared in JS with its own module's classes |
+| `PageableContainer`, `eventreminder_FlexColumnContainer`, `loyaltyrewarditemembed_Ctn`, `Center`, `Done` | A class of another module | The steamui-watch class is declared in JS with the module's other classes, or used in its component. The `PageableContainer` class from DeckThemes is not in the JS |
+| `_2Cap9kDsIiQhd0jROKcZh1` | `WorkshopContainer` | Webpack dump 1794536281: this name was `SummaryHeading` of module 94618 |
+
+**Test limits:** Pipeline output, not the live feeds. Only steamui-watch's own dumps say which property each current class belongs to. The independent evidence is the CSS selectors, JS declarations and old Webpack dumps in the table. We did not check these elements on a device.
+
 ---
 
 ## CSS Loader 2.2 (DeckThemes/SDH-CssLoader `dev`)
@@ -351,6 +369,6 @@ The 2.2 format is not released. These problems are in the `dev` branch at `4a10c
 ## Limits
 
 - Problems 4 to 8 and 17 to 19 come from reading the source. We did not make them occur on a device.
-- Problems 13 to 15 use the live DeckThemes feeds on the dates given. The feeds change, so check them again before you report.
+- Problems 13 to 15 use the live DeckThemes feeds on the dates given. Problem 20 uses the pipeline output at `4f3eb14`. The feeds change, so check them again before you report.
 - For problem 2, the before-and-after test used our Rust port, which had the same logic. We did not test Python CSS Loader 2.1.4 for it.
 - All device tests used a SteamOS VM, not a real Steam Deck.
