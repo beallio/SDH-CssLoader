@@ -1,6 +1,6 @@
 # Problems we found in upstream projects
 
-Written 2026-10-21, updated 2026-12-19 (problems 13 to 19) and 2026-12-20 (problem 20). This file lists problems that we found in upstream projects while we worked on the CSS Loader fork and on the [steamui-watch](https://github.com/beallio/steamui-watch) mapping feeds:
+Written 2026-10-21, updated 2026-12-19 (problems 13 to 19), 2026-12-20 and 2026-12-22 (problem 20). This file lists problems that we found in upstream projects while we worked on the CSS Loader fork and on the [steamui-watch](https://github.com/beallio/steamui-watch) mapping feeds:
 
 - **CSS Loader** ([DeckThemes/SDH-CssLoader](https://github.com/DeckThemes/SDH-CssLoader)). We checked `main` at commit [`2951501`](https://github.com/DeckThemes/SDH-CssLoader/commit/295150180e278fac6c3f45e2295f1ff1f28f92f8). The latest upstream release is still v2.1.2 (7 July 2024). For the unreleased 2.2 mapping format, we checked the `dev` branch at commit [`4a10c2d`](https://github.com/DeckThemes/SDH-CssLoader/tree/4a10c2d79ae15d37b6849b1172cc1edcee4818ae).
 - **CSS Loader mappings** ([DeckThemes/CSSLoader-Mappings](https://github.com/DeckThemes/CSSLoader-Mappings)), pipeline at commit `2db147c` (problem 20: [`4f3eb14`](https://github.com/DeckThemes/CSSLoader-Mappings/commit/4f3eb14002b70f727913132b1beab1de9bf06051)), and the feeds it publishes at `https://api.deckthemes.com/{stable,beta,mappings}.json`. We checked the live feeds on 2026-12-18 and 2026-12-19 (Steam Deck client 1797451042).
@@ -316,6 +316,17 @@ We did not run the 19 themes against the DeckThemes feeds on a device.
 | `ConfigTitleRow` and `CategoriesCtn` | Each other's class | Each class is declared in JS with its own module's classes |
 | `PageableContainer`, `eventreminder_FlexColumnContainer`, `loyaltyrewarditemembed_Ctn`, `Center`, `Done` | A class of another module | The steamui-watch class is declared in JS with the module's other classes, or used in its component. The `PageableContainer` class from DeckThemes is not in the JS |
 | `_2Cap9kDsIiQhd0jROKcZh1` | `WorkshopContainer` | Webpack dump 1794536281: this name was `SummaryHeading` of module 94618 |
+
+**One more swap (checked 2026-12-22):** The non-Steam shortcut section (module 17914) and the offline section (module 79390) of the game page have the same CSS rules, and DeckThemes gives each section the other section's classes. All of its Vite build files have this swap, and so does the new beta build 1797911173 in the open pull request [#6](https://github.com/DeckThemes/CSSLoader-Mappings/pull/6). The table above does not include it.
+
+| Name | DeckThemes gives | Correct class | Evidence |
+|---|---|---|---|
+| `appdetailssectionnonsteam_Body` | `_5UPRr10HRlY-` | `Mt-q5bmB8q4-` | JS: this class is on the element with the text `#AppDetails_Shortcut_Explanation`. In Webpack build 1794536281, that element had `Body` of module 17914 |
+| `appdetailssectionoffline_OfflineSectionBody` | `Mt-q5bmB8q4-` | `_5UPRr10HRlY-` | JS: this class is on the element with the text `#AppDetails_InOfflineMode`. In Webpack build 1794536281, that element had `OfflineSectionBody` of module 79390 |
+| `appdetailssectionnonsteam_OfflineButton` | `h7VTB2G0C50-` | `rR04UpTVfEE-` | CSS: `.Mt-q5bmB8q4- .rR04UpTVfEE-`, so it is in the non-Steam section |
+| `appdetailssectionoffline_OfflineButton` | `rR04UpTVfEE-` | `h7VTB2G0C50-` | CSS: `._5UPRr10HRlY- .h7VTB2G0C50-`. JS: the "Go online" button (`#AppDetails_GoOnline`) |
+
+`InnerContainer` of the two modules is probably swapped too. The only evidence is the order of the CSS rules: `BiZn5hBULZE-` comes directly after the non-Steam rules, and `_6ZyOLEvKerI-` after the offline rules. steamui-watch maps all four names to the correct classes since [#76](https://github.com/beallio/steamui-watch/pull/76).
 
 **Test limits:** Pipeline output, not the live feeds. Only steamui-watch's own dumps say which property each current class belongs to. The independent evidence is the CSS selectors, JS declarations and old Webpack dumps in the table. We did not check these elements on a device.
 
