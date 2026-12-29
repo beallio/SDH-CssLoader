@@ -1,4 +1,4 @@
-import { SidebarNavigation } from "@decky/ui";
+import { gamepadDialogClasses, quickAccessControlsClasses, SidebarNavigation } from "@decky/ui";
 import { BsFolderFill, BsGearFill } from "react-icons/bs";
 import { RiPaintFill, RiSettings2Fill } from "react-icons/ri";
 import { ThemeSettings } from "./ThemeSettings";
@@ -15,7 +15,7 @@ export function SettingsPageRouter() {
       <style>
         {`
           /* Remove side padding on the PanelSections */
-          .CSSLoader_PanelSection_NoPadding_Parent > .quickaccesscontrols_PanelSection_2C0g0 {
+          .CSSLoader_PanelSection_NoPadding_Parent .${quickAccessControlsClasses.PanelSection} {
             padding-left: 0;
             padding-right: 0;
           }
@@ -23,8 +23,7 @@ export function SettingsPageRouter() {
             flex-grow: 1;
             position: relative;
           }
-          /* The actual element of the ToggleContainer with the BG */
-          .CSSLoader_FullTheme_ToggleContainer > div {
+          .CSSLoader_FullTheme_ToggleContainer .${gamepadDialogClasses.Field} {
             background: rgba(255,255,255,.15);
             border-radius: 2px;
             padding-left: 5px;
@@ -33,8 +32,9 @@ export function SettingsPageRouter() {
             margin-right: 0;
             height: 1.25em !important;
           }
-          /* Since we manually force the height of the container, we have to adjust the text and ToggleSwitch */
-          .CSSLoader_FullTheme_ToggleContainer > div > div > div {
+          /* Center the label and switch in the shorter field. */
+          .CSSLoader_FullTheme_ToggleContainer .${gamepadDialogClasses.FieldLabel},
+          .CSSLoader_FullTheme_ToggleContainer .${gamepadDialogClasses.FieldChildrenInner} {
             transform: translate(0, -1px);
           }
           .CSSLoader_FullTheme_EntryContainer {

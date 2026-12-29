@@ -106,6 +106,7 @@ function AuthorViewModal({
             </div>
           </div>
           <Focusable
+            className="CSSLoader_ThemeCard_Grid_4"
             style={{ display: "flex", flexWrap: "wrap", gap: "5px", justifyContent: "center" }}
           >
             {themes.map((e, i) => {

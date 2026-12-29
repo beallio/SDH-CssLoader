@@ -1,14 +1,14 @@
 import { useCssLoaderState } from "../../state";
 
 export function ThemeBrowserCardStyles({ customCardSize }: { customCardSize?: number }) {
-  const { browserCardSize } = customCardSize
+  const { browserCardSize = 3 } = customCardSize
     ? { browserCardSize: customCardSize }
     : useCssLoaderState();
 
   return (
     <style>
       {`
-      :root {
+      .CSSLoader_ThemeCard_Grid_${browserCardSize} {
         --cssloader-themecard-width: ${
           browserCardSize === 3 ? "260px" : browserCardSize === 4 ? "195px" : "152px"
         };
@@ -47,7 +47,7 @@ export function ThemeBrowserCardStyles({ customCardSize }: { customCardSize?: nu
         overflow: hidden;
         width: var(--cssloader-themecard-width);
       }
-      .gpfocuswithin.CSSLoader_ThemeCard_Container {
+      .CSSLoader_ThemeCard_Container.gpfocuswithin {
         background-color: #ACB2C947;
       }
       .CSSLoader_ThemeCard_ImageContainer {
@@ -71,7 +71,7 @@ export function ThemeBrowserCardStyles({ customCardSize }: { customCardSize?: nu
         transition-duration: 0.15s;
         font-size: var(--cssloader-themecard-fontsize);
       }
-      .gpfocuswithin > div > .CSSLoader_ThemeCard_SupInfoContainer {
+      .CSSLoader_ThemeCard_Container.gpfocuswithin .CSSLoader_ThemeCard_SupInfoContainer {
         transform: translateY(0);
         opacity: 1;
         transition-delay: 0.1s;
@@ -101,7 +101,7 @@ export function ThemeBrowserCardStyles({ customCardSize }: { customCardSize?: nu
         width: var(--cssloader-themecard-width);
         height: var(--cssloader-themecard-imgheight);
       }
-      .gpfocuswithin > div > .CSSLoader_ThemeCard_ImageDarkener {
+      .CSSLoader_ThemeCard_Container.gpfocuswithin .CSSLoader_ThemeCard_ImageDarkener {
         opacity: 1;
       }
       .CSSLoader_ThemeCard_Title {

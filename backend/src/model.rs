@@ -21,6 +21,7 @@ pub const FLAG_PRESET: &str = "PRESET";
 #[derive(Clone, Debug)]
 pub struct Inject {
     pub path: PathBuf,
+    pub order: usize,
     pub selectors: Vec<String>,
     pub css: Option<String>,
     pub enabled: bool,
@@ -32,6 +33,7 @@ impl Inject {
         let uuids = selectors.iter().map(|x| (x.clone(), Vec::new())).collect();
         Self {
             path,
+            order: 0,
             selectors,
             css: inline_css,
             enabled: false,
@@ -834,14 +836,19 @@ pub fn default_mappings() -> IndexMap<String, Vec<String>> {
 
 pub(crate) const LATEST_STEAM_VERSION: &str = "99999999999999";
 
-pub fn load_class_mappings(path: &Path) -> Result<HashMap<String, String>, String> {
+pub struct ClassMappings {
+    pub classes: HashMap<String, String>,
+    pub version: Option<String>,
+}
+
+pub fn load_class_mappings(path: &Path) -> Result<ClassMappings, String> {
     parse_class_mappings(&fs::read(path).map_err(|e| e.to_string())?, None)
 }
 
 pub(crate) fn parse_class_mappings(
     content: &[u8],
     versioned_for: Option<(&str, &str)>,
-) -> Result<HashMap<String, String>, String> {
+) -> Result<ClassMappings, String> {
     let value: Value = serde_json::from_slice(content).map_err(|e| e.to_string())?;
     let object = value
         .as_object()
@@ -872,7 +879,10 @@ pub(crate) fn parse_class_mappings(
             result.insert(old.to_owned(), latest.to_owned());
         }
     }
-    Ok(result)
+    Ok(ClassMappings {
+        classes: result,
+        version: None,
+    })
 }
 
 fn closest<'a>(
@@ -898,7 +908,7 @@ fn resolve_versioned_mappings(
     value: &Value,
     client_version: &str,
     branch: &str,
-) -> Result<HashMap<String, String>, String> {
+) -> Result<ClassMappings, String> {
     let versions = value["versions"]
         .as_object()
         .ok_or("CSS mapping versions must be an object")?;
@@ -998,7 +1008,10 @@ fn resolve_versioned_mappings(
     for class in protected {
         result.remove(class);
     }
-    Ok(result)
+    Ok(ClassMappings {
+        classes: result,
+        version: Some(root.clone()),
+    })
 }
 
 pub fn dependency_names(dependencies: &Value) -> Vec<String> {
@@ -1077,7 +1090,9 @@ mod tests {
             "module_mappings": {"C": {"name": "Menu", "ids": {"10": "42"},
                 "classname_mappings": {"Item": {"0": "seed", "9": "old", "10": "other", "12": "new"}}}}
         });
-        let mappings = resolve_versioned_mappings(&file, "10", "stable").unwrap();
+        let mappings = resolve_versioned_mappings(&file, "10", "stable")
+            .unwrap()
+            .classes;
         assert_eq!(mappings["seed"], "other");
         assert_eq!(mappings["Menu_Item"], "other");
         assert_eq!(mappings["_C_Item"], "other");
@@ -1096,9 +1111,13 @@ mod tests {
                 "Last": {"14": "future", "0": "last-in-file"}
             }}}
         });
-        let mappings = resolve_versioned_mappings(&file, "012", "stable").unwrap();
+        let mappings = resolve_versioned_mappings(&file, "012", "stable")
+            .unwrap()
+            .classes;
         assert_eq!(mappings["_C_Root"], "nine");
-        let mappings = resolve_versioned_mappings(&file, "12", "stable").unwrap();
+        let mappings = resolve_versioned_mappings(&file, "12", "stable")
+            .unwrap()
+            .classes;
         assert_eq!(mappings["_C_Older"], "nine");
         assert_eq!(mappings["seed"], "nine");
         assert_eq!(mappings["_C_Last"], "last-in-file");
@@ -1110,7 +1129,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mappings.json");
         fs::write(&path, br#"{"id":["seed","old","_C_Item","latest"]}"#).unwrap();
-        let lists = load_class_mappings(&path).unwrap();
+        let lists = load_class_mappings(&path).unwrap().classes;
         fs::write(
             &path,
             br#"{"versions":{"9":"stable","12":["stable"],"15":["beta"]},
@@ -1118,7 +1137,7 @@ mod tests {
                 "classname_mappings":{"Item":{"0":"seed","9":"old","12":"latest"}}}}}"#,
         )
         .unwrap();
-        assert_eq!(load_class_mappings(&path).unwrap(), lists);
+        assert_eq!(load_class_mappings(&path).unwrap().classes, lists);
     }
 
     #[test]
@@ -1141,7 +1160,9 @@ mod tests {
                 }}
             }
         });
-        let mappings = resolve_versioned_mappings(&file, "11", "stable").unwrap();
+        let mappings = resolve_versioned_mappings(&file, "11", "stable")
+            .unwrap()
+            .classes;
         assert_eq!(mappings["shared"], "last");
         assert_eq!(mappings["retired"], "last");
         assert_eq!(mappings["42px"], "last");
@@ -1159,10 +1180,14 @@ mod tests {
                 "Title": {"0": "plain20", "1": "plain100", "20": "b", "100": "s"}
             }}}
         });
-        let forced_stable = resolve_versioned_mappings(&file, "20", "stable").unwrap();
+        let forced_stable = resolve_versioned_mappings(&file, "20", "stable")
+            .unwrap()
+            .classes;
         assert!(!forced_stable.contains_key("plain20"));
         assert_eq!(forced_stable["plain100"], "b");
-        let forced_beta = resolve_versioned_mappings(&file, "100", "beta").unwrap();
+        let forced_beta = resolve_versioned_mappings(&file, "100", "beta")
+            .unwrap()
+            .classes;
         assert!(!forced_beta.contains_key("plain100"));
         assert_eq!(forced_beta["plain20"], "s");
     }

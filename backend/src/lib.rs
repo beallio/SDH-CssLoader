@@ -5,8 +5,8 @@ mod server;
 use browser::Browser;
 use decky_plugin::{Context, Env, serde_json::Value};
 use model::{
-    CSS_LOADER_VER, FLAG_KEEP_DEPENDENCIES, FLAG_PRESET, Inject, Theme, default_mappings,
-    dependency_names, load_class_mappings, parse_class_mappings,
+    CSS_LOADER_VER, ClassMappings, FLAG_KEEP_DEPENDENCIES, FLAG_PRESET, Inject, Theme,
+    default_mappings, dependency_names, load_class_mappings, parse_class_mappings,
 };
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{Map, json};
@@ -40,6 +40,11 @@ impl MappingTarget {
     }
 }
 
+struct MappingSource {
+    version: Option<String>,
+    cached: bool,
+}
+
 struct Core {
     root: PathBuf,
     user: String,
@@ -49,6 +54,7 @@ struct Core {
     ordered_injects: Vec<usize>,
     errors: Vec<Value>,
     class_mappings: HashMap<String, String>,
+    mapping_source: Option<MappingSource>,
     last_mapping_fetch: Option<SystemTime>,
     /// URL and ETag of the mappings now in `class_mappings`.
     mapping_etag: Option<(&'static str, String)>,
@@ -99,6 +105,7 @@ impl Backend {
                 ordered_injects: Vec::new(),
                 errors: Vec::new(),
                 class_mappings: HashMap::new(),
+                mapping_source: None,
                 last_mapping_fetch: None,
                 mapping_etag: None,
                 observed_version: None,
@@ -128,6 +135,7 @@ impl Backend {
                 ordered_injects: Vec::new(),
                 errors: Vec::new(),
                 class_mappings: HashMap::new(),
+                mapping_source: None,
                 last_mapping_fetch: None,
                 mapping_etag: None,
                 observed_version: None,
@@ -208,28 +216,14 @@ impl Backend {
         load_core(&mut core, &self.browser, inject_now).await
     }
 
-    async fn reset(&self, silent: bool) -> Value {
-        {
-            let mut core = self.core.lock().await;
-            while core.busy {
-                drop(core);
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                core = self.core.lock().await;
-            }
-            core.busy = true;
-        }
-        if !silent {
-            self.browser.remove_all().await;
-        }
-        let result = self.load(true).await;
-        if let Err(error) = result {
+    async fn reset(&self) -> Value {
+        let _mutation = self.mutations.lock().await;
+        self.core.lock().await.busy = true;
+        self.browser.clear_pending().await;
+        if let Err(error) = self.load(true).await {
             log::error!("Reset failed: {error}");
         }
-        if silent {
-            self.browser.commit_all(true).await;
-        } else {
-            self.browser.commit_all(false).await;
-        }
+        self.browser.commit_all(true).await;
         let errors = {
             let mut core = self.core.lock().await;
             core.busy = false;
@@ -314,7 +308,7 @@ impl Backend {
                         }
                         last = now;
                         log::info!("Reloading themes due to FS event");
-                        let _ = backend.reset(true).await;
+                        let _ = backend.reset().await;
                     } else {
                         break;
                     }
@@ -520,8 +514,10 @@ impl Backend {
     }
 
     async fn fetch_mappings(&self) -> Value {
-        let _ = fetch_class_mappings(self, true).await;
-        result(true, "Success")
+        match fetch_class_mappings(self, true).await {
+            Ok(message) => result(true, message),
+            Err(error) => result(false, error),
+        }
     }
 
     // A Steam restart replaces the CEF connection, not this backend. Do not wait for
@@ -534,7 +530,7 @@ impl Backend {
             core.refresh_cached_target()
         };
         if changed {
-            self.reset(true).await;
+            self.reset().await;
         }
         changed
     }
@@ -564,8 +560,9 @@ impl Backend {
             for selector in selectors {
                 if self.browser.tab_matches(target_id, &selector).await {
                     let uuid = uuid::Uuid::new_v4().to_string();
+                    let order = core.injects[inject_id].order;
                     self.browser
-                        .inject_on_tab(target_id, &selector, &css, &uuid)
+                        .inject_on_tab(target_id, &selector, &css, &uuid, order)
                         .await;
                     core.injects[inject_id]
                         .uuids
@@ -577,10 +574,6 @@ impl Backend {
         }
         drop(core);
         self.browser.commit_target(target_id, true).await;
-    }
-
-    async fn class_mapping_refresh(&self) -> bool {
-        fetch_class_mappings(self, false).await
     }
 }
 
@@ -632,7 +625,7 @@ async fn dispatch(backend: &Arc<Backend>, method: &str, args: Vec<Value>) -> Res
         }
         "reset" => {
             require_count(method, &args, 0, 0)?;
-            Ok(backend.reset(false).await)
+            Ok(backend.reset().await)
         }
         "enable_server" => {
             require_count(method, &args, 0, 0)?;
@@ -664,6 +657,10 @@ async fn dispatch(backend: &Arc<Backend>, method: &str, args: Vec<Value>) -> Res
         "fetch_class_mappings" => {
             require_count(method, &args, 0, 0)?;
             Ok(backend.fetch_mappings().await)
+        }
+        "get_mapping_status" => {
+            require_count(method, &args, 0, 0)?;
+            Ok(backend.core.lock().await.mapping_status())
         }
         "is_standalone" => {
             require_count(method, &args, 0, 0)?;
@@ -785,6 +782,7 @@ pub async fn dispatch_http(
         | "get_backend_version"
         | "dummy_function"
         | "fetch_class_mappings"
+        | "get_mapping_status"
         | "is_standalone" => &[],
         "set_theme_state" => &[
             ("name", Value::Null, true),
@@ -999,10 +997,13 @@ async fn load_core(
     }
     core.themes
         .sort_by_key(|x| scores.get(&x.name).copied().unwrap_or(x.priority));
+    core.ordered_injects = core.themes.iter().flat_map(Theme::all_inject_ids).collect();
+    for (order, &id) in core.ordered_injects.iter().enumerate() {
+        core.injects[id].order = order;
+    }
     for index in 0..core.themes.len() {
         load_theme_config(core, browser, index, inject_now).await;
     }
-    core.ordered_injects = core.themes.iter().flat_map(Theme::all_inject_ids).collect();
     core.themes
         .sort_by(|a, b| a.get_display_name().cmp(b.get_display_name()));
     Ok(())
@@ -1143,7 +1144,9 @@ async fn inject_one(
     let mut uuids = HashMap::new();
     for selector in selectors {
         let id = uuid::Uuid::new_v4().to_string();
-        browser.inject_css(&selector, &css, &id).await;
+        browser
+            .inject_css(&selector, &css, &id, core.injects[inject_id].order)
+            .await;
         uuids.entry(selector).or_insert_with(Vec::new).push(id);
     }
     core.injects[inject_id].uuids = uuids;
@@ -1381,7 +1384,15 @@ fn rebuild_inject_indices(core: &mut Core) {
             }
         }
     }
-    core.ordered_injects = core.themes.iter().flat_map(Theme::all_inject_ids).collect();
+    // The themes are now display-sorted; keep the surviving styles' original cascade order.
+    core.ordered_injects.retain_mut(|id| {
+        if let Some(&new_id) = indices.get(id) {
+            *id = new_id;
+            true
+        } else {
+            false
+        }
+    });
 }
 
 fn generate_preset_core(
@@ -1557,7 +1568,7 @@ fn steam_log_version(steam: &Path) -> Option<String> {
     })
 }
 
-fn cached_history(root: &Path, target: &MappingTarget) -> Result<HashMap<String, String>, String> {
+fn cached_history(root: &Path, target: &MappingTarget) -> Result<ClassMappings, String> {
     let content = fs::read(root.join(HISTORY_CACHE)).map_err(|e| e.to_string())?;
     parse_class_mappings(&content, Some(target.key()))
 }
@@ -1566,7 +1577,7 @@ fn save_class_mappings(
     root: &Path,
     content: &[u8],
     target: Option<&MappingTarget>,
-) -> Result<HashMap<String, String>, String> {
+) -> Result<ClassMappings, String> {
     let mappings = parse_class_mappings(content, target.map(MappingTarget::key))?;
     let cache = if target.is_some() {
         HISTORY_CACHE
@@ -1597,11 +1608,40 @@ impl Core {
         })
     }
 
-    fn replace_mappings(&mut self, mappings: HashMap<String, String>) -> bool {
-        if self.class_mappings == mappings {
+    fn mapping_status(&self) -> Value {
+        let source = self.mapping_source.as_ref();
+        let version = source.and_then(|source| source.version.as_deref());
+        let format = source.map(|_| if version.is_some() { "2.2" } else { "2.1" });
+        let fallback = match (&self.mapping_target, version) {
+            (Some(target), Some(active)) => {
+                target.version != model::LATEST_STEAM_VERSION && active != target.version
+            }
+            (Some(_), None) => source.is_some(),
+            (None, Some(_)) => true,
+            (None, None) => false,
+        };
+        let last_fetch = self
+            .last_mapping_fetch
+            .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_secs());
+        json!({
+            "format": format,
+            "version": version,
+            "fallback": fallback,
+            "cached": source.is_some_and(|source| source.cached),
+            "last_fetch": last_fetch,
+        })
+    }
+
+    fn replace_mappings(&mut self, mappings: ClassMappings, cached: bool) -> bool {
+        self.mapping_source = Some(MappingSource {
+            version: mappings.version,
+            cached,
+        });
+        if self.class_mappings == mappings.classes {
             return false;
         }
-        self.class_mappings = mappings;
+        self.class_mappings = mappings.classes;
         true
     }
 
@@ -1610,7 +1650,7 @@ impl Core {
         match load_class_mappings(&path) {
             Ok(mappings) => {
                 self.mapping_etag = None;
-                self.replace_mappings(mappings)
+                self.replace_mappings(mappings, true)
             }
             Err(error) => {
                 // `exists()` is false on metadata errors too; only a confirmed absence is info.
@@ -1643,7 +1683,7 @@ impl Core {
             match cached_history(&self.root, target) {
                 Ok(mappings) => {
                     self.mapping_etag.take_if(|(url, _)| *url != HISTORY_URL);
-                    return self.replace_mappings(mappings);
+                    return self.replace_mappings(mappings, true);
                 }
                 Err(error) => {
                     // The first switch to 2.2 has no cache yet; the next fetch downloads it.
@@ -1655,7 +1695,9 @@ impl Core {
                     } else {
                         log::warn!("Cannot resolve cached 2.2 mappings: {error}; using 2.1 lists");
                     }
-                    self.last_mapping_fetch = None;
+                    if let Some(source) = &mut self.mapping_source {
+                        source.cached = true;
+                    }
                 }
             }
         }
@@ -1686,6 +1728,9 @@ impl Core {
             && (target.is_none() || target == self.mapping_target)
         {
             self.last_mapping_fetch = Some(SystemTime::now());
+            if let Some(source) = &mut self.mapping_source {
+                source.cached = false;
+            }
             return Ok(false);
         } else if let Some(target) = &target {
             cached_history(&self.root, target)?
@@ -1697,14 +1742,14 @@ impl Core {
         }
         self.last_mapping_fetch = Some(SystemTime::now());
         self.mapping_etag = etag.map(|etag| (url, etag));
-        Ok(self.replace_mappings(mappings))
+        Ok(self.replace_mappings(mappings, false))
     }
 }
 
 async fn fetch_mappings_periodically(backend: Weak<Backend>) {
     loop {
         if let Some(backend) = backend.upgrade() {
-            let _ = backend.class_mapping_refresh().await;
+            let _ = fetch_class_mappings(&backend, false).await;
         } else {
             return;
         }
@@ -1712,39 +1757,31 @@ async fn fetch_mappings_periodically(backend: Weak<Backend>) {
     }
 }
 
-async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
+async fn fetch_class_mappings(backend: &Backend, force: bool) -> Result<&'static str, String> {
     let _fetch = backend.mapping_fetch.lock().await;
-    let (versioned, changed, last_fetch) = {
+    let (versioned, changed, due) = {
         let mut core = backend.core.lock().await;
-        if force {
-            core.last_mapping_fetch = None;
-        }
         let changed = core.refresh_cached_target();
-        (
-            core.mapping_target.is_some(),
-            changed,
-            core.last_mapping_fetch,
-        )
+        let due = force
+            || core
+                .mapping_source
+                .as_ref()
+                .is_some_and(|source| source.cached)
+            || mapping_refresh_due(core.last_mapping_fetch, SystemTime::now());
+        (core.mapping_target.is_some(), changed, due)
     };
     if changed {
-        backend.reset(true).await;
+        backend.reset().await;
     }
-    if !mapping_refresh_due(last_fetch, SystemTime::now()) {
-        return false;
+    if !due {
+        return Ok("Mappings are up to date.");
     }
     // The short connect timeout fails fast offline; the old 8.8.8.8:53 probe failed on networks
     // that block outside DNS even when HTTPS works.
-    let client = match reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(30))
-        .build()
-    {
-        Ok(client) => client,
-        Err(error) => {
-            log::warn!("Failed to fetch css translations from server [Error]: {error}");
-            return false;
-        }
-    };
+        .build();
     let list_url = {
         let core = backend.core.lock().await;
         let beta = store_read(&core.root, "beta_translations").unwrap_or_default();
@@ -1753,7 +1790,17 @@ async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
             _ => "https://beallio.github.io/steamui-watch/stable.json",
         }
     };
-    fetch_mapping_feed(backend, &client, versioned, HISTORY_URL, list_url).await
+    let outcome = match client {
+        Ok(client) => fetch_mapping_feed(backend, &client, versioned, HISTORY_URL, list_url).await,
+        Err(error) => Err(error.to_string()),
+    };
+    if let Err(error) = &outcome {
+        log::warn!("Failed to fetch css translations from server [Error]: {error}");
+        if let Some(source) = &mut backend.core.lock().await.mapping_source {
+            source.cached = true;
+        }
+    }
+    outcome
 }
 
 async fn fetch_mapping_feed(
@@ -1762,20 +1809,20 @@ async fn fetch_mapping_feed(
     versioned: bool,
     history_url: &'static str,
     list_url: &'static str,
-) -> bool {
+) -> Result<&'static str, String> {
     if versioned {
-        match fetch_mapping_file(backend, client, history_url).await {
-            Ok(()) => return true,
-            Err(error) => log::warn!("Failed to load 2.2 mappings: {error}; fetching 2.1 lists"),
-        }
+        let error = match fetch_mapping_file(backend, client, history_url).await {
+            Ok(()) => return Ok("Using 2.2 versioned mappings."),
+            Err(error) => error,
+        };
+        log::warn!("Failed to load 2.2 mappings: {error}; fetching 2.1 lists");
+        fetch_mapping_file(backend, client, list_url)
+            .await
+            .map_err(|list_error| format!("2.2: {error}; 2.1: {list_error}"))?;
+        return Ok("2.2 mappings unavailable. Using the 2.1 lists instead.");
     }
-    match fetch_mapping_file(backend, client, list_url).await {
-        Ok(()) => true,
-        Err(error) => {
-            log::warn!("Failed to fetch css translations from server [Error]: {error}");
-            false
-        }
-    }
+    fetch_mapping_file(backend, client, list_url).await?;
+    Ok("Using the 2.1 lists.")
 }
 
 async fn fetch_mapping_file(
@@ -1826,7 +1873,7 @@ async fn fetch_mapping_file(
         log::info!("Fetched css translations from server");
     }
     if changed {
-        backend.reset(true).await;
+        backend.reset().await;
     }
     Ok(())
 }
@@ -1902,6 +1949,40 @@ mod tests {
         store_write(&root, "beta_translations", "0").unwrap();
         assert!(backend.observe_steam_client(Some("25".into())).await);
         assert_eq!(backend.core.lock().await.class_mappings["seed"], "old");
+    }
+
+    #[tokio::test]
+    async fn mapping_status_tracks_cached_fallback_resolved_build_and_last_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("themes");
+        fs::create_dir(&root).unwrap();
+        store_write(&root, "mappings_format", "2.2").unwrap();
+        fs::write(root.join(LIST_CACHE), br#"{"id":["seed","old"]}"#).unwrap();
+        let backend = Backend::open_for_tests(root, "test").await.unwrap();
+        let status = dispatch_http(&backend, "get_mapping_status", &Map::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            status,
+            json!({"format":"2.1", "version":null, "fallback":true, "cached":true, "last_fetch":null})
+        );
+        let mut core = backend.core.lock().await;
+        core.observed_version = Some("15".into());
+        core.apply_mapping_response(HISTORY_URL, Some(HISTORY), None)
+            .unwrap();
+        let status = core.mapping_status();
+        assert_eq!(status["format"], "2.2");
+        assert_eq!(status["version"], "10");
+        assert_eq!(status["fallback"], true);
+        assert_eq!(status["cached"], false);
+        assert!(status["last_fetch"].is_u64());
+
+        core.observed_version = Some("10".into());
+        assert!(!core.refresh_cached_target());
+        let cached = core.mapping_status();
+        assert_eq!(cached["fallback"], false);
+        assert_eq!(cached["cached"], true);
+        assert_eq!(cached["last_fetch"], status["last_fetch"]);
     }
 
     #[tokio::test]
@@ -1992,16 +2073,16 @@ mod tests {
             .timeout(Duration::from_secs(2))
             .build()
             .unwrap();
-        assert!(
-            !fetch_mapping_feed(
-                &backend,
-                &client,
-                true,
-                "http://127.0.0.1:0/history",
-                "http://127.0.0.1:0/list",
-            )
-            .await
-        );
+        let error = fetch_mapping_feed(
+            &backend,
+            &client,
+            true,
+            "http://127.0.0.1:0/history",
+            "http://127.0.0.1:0/list",
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("2.2:") && error.contains("2.1:"), "{error}");
         let core = backend.core.lock().await;
         assert_eq!(core.class_mappings["seed"], "current");
         assert_eq!(
@@ -2034,7 +2115,7 @@ mod tests {
             assert_eq!(fs::read(&cache).unwrap(), original);
         }
         assert_eq!(
-            load_class_mappings(&cache).unwrap(),
+            load_class_mappings(&cache).unwrap().classes,
             HashMap::from([("old".to_owned(), "current".to_owned())])
         );
     }
@@ -2046,7 +2127,9 @@ mod tests {
         fs::write(&cache, br#"{"id":["old","previous"]}"#).unwrap();
         let updated = br#"{"id":["old","middle","latest"]}"#;
         assert_eq!(
-            save_class_mappings(dir.path(), updated, None).unwrap(),
+            save_class_mappings(dir.path(), updated, None)
+                .unwrap()
+                .classes,
             HashMap::from([
                 ("old".to_owned(), "latest".to_owned()),
                 ("middle".to_owned(), "latest".to_owned()),
@@ -2168,6 +2251,7 @@ mod tests {
         let theme_index = 0;
         let make_inject = |path: PathBuf| Inject {
             path,
+            order: 0,
             selectors: vec![".*".into()],
             css: None,
             enabled: false,
@@ -2207,6 +2291,7 @@ mod tests {
         let inject = core.injects.len();
         core.injects.push(Inject {
             path: root.join("unused.css"),
+            order: 0,
             selectors: vec!["~not-open~".into(), "~open~".into()],
             css: Some("x".into()),
             enabled: true,

@@ -48,6 +48,48 @@ export function getHiddenMotd() {
   return callBackendAs(isString, "store_read", "hiddenMotd");
 }
 
-export function fetchClassMappings() {
-  return callBackend("fetch_class_mappings");
+export type MappingStatus = {
+  format: "2.1" | "2.2" | null;
+  version: string | null;
+  fallback: boolean;
+  cached: boolean;
+  last_fetch: number | null;
+};
+
+function isMappingStatus(value: unknown): value is MappingStatus {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "format" in value &&
+    (value.format === null || value.format === "2.1" || value.format === "2.2") &&
+    "version" in value &&
+    (value.version === null || isString(value.version)) &&
+    "fallback" in value &&
+    isBoolean(value.fallback) &&
+    "cached" in value &&
+    isBoolean(value.cached) &&
+    "last_fetch" in value &&
+    (value.last_fetch === null || typeof value.last_fetch === "number")
+  );
+}
+
+export async function getMappingStatus() {
+  const res = await callBackendAs(isMappingStatus, "get_mapping_status");
+  if (res.success) return res.result;
+  toast("Could not read mapping status", res.result);
+  return null;
+}
+
+export async function fetchClassMappings() {
+  const res = await callBackendAs(
+    (value): value is { success: boolean; message: string } =>
+      typeof value === "object" &&
+      value !== null &&
+      "success" in value &&
+      isBoolean(value.success) &&
+      "message" in value &&
+      isString(value.message),
+    "fetch_class_mappings"
+  );
+  return res.success ? res.result : { success: false, message: res.result };
 }

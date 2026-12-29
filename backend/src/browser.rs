@@ -113,7 +113,7 @@ const PREPAINT_JS: &str = r#"
             marker.id = "test_css_loaded";
             head.append(marker);
         }
-        for (const {id, css} of styles) {
+        for (const {id, css, order} of styles) {
             expected.add(id);
             let style = document.getElementById(id);
             if (!style) {
@@ -122,6 +122,7 @@ const PREPAINT_JS: &str = r#"
                 style.classList.add("css-loader-style");
                 style.textContent = css;
             }
+            style.dataset.cssLoaderOrder = order;
             head.append(style);
         }
         // Move what is in the document now: a reset or theme change during loading may have replaced the prepaint styles.
@@ -153,15 +154,45 @@ const PREPAINT_JS: &str = r#"
     }
 })()
 "#;
-const REMOVE_ALL_JS: &str = r#"
-        (function() {
-            const expected = window.__cssLoaderExpected instanceof Set
-                ? window.__cssLoaderExpected
-                : (window.__cssLoaderExpected = new Set());
-            expected.clear();
-            document.querySelectorAll('.css-loader-style').forEach(x => x.remove());
-        })()
-        "#;
+const COMMIT_JS: &str = r#"
+(() => {
+    const {add, remove, reset} = $DATA;
+    const expected = window.__cssLoaderExpected instanceof Set
+        ? window.__cssLoaderExpected
+        : (window.__cssLoaderExpected = new Set());
+    if (reset) {
+        expected.clear();
+        document.querySelectorAll(".css-loader-style").forEach(style => style.remove());
+    }
+    const head = document.head;
+    if (head && !document.getElementById("test_css_loaded")) {
+        const marker = document.createElement("div");
+        marker.id = "test_css_loaded";
+        head.append(marker);
+    }
+    const styles = head?.getElementsByClassName("css-loader-style");
+    for (const {id, css, order} of add) {
+        expected.add(id);
+        if (document.getElementById(id)) {
+            continue;
+        }
+        const style = document.createElement("style");
+        style.id = id;
+        style.classList.add("css-loader-style");
+        style.dataset.cssLoaderOrder = order;
+        style.textContent = css;
+        let index = styles.length;
+        while (index && Number(styles[index - 1].dataset.cssLoaderOrder) > order) {
+            --index;
+        }
+        head.insertBefore(style, styles.item(index));
+    }
+    for (const id of remove) {
+        expected.delete(id);
+        document.getElementById(id)?.remove();
+    }
+})()
+"#;
 /// Budget for the commands that only gate a new attach, and for the liveness query that follows a
 /// failed one. A tab that dies mid-attach used to swallow the full command timeout, and that await
 /// blocks the whole event loop, which stalls CSS work for every other tab.
@@ -278,14 +309,23 @@ fn transaction_level(adds: usize, removes: usize) -> log::Level {
     }
 }
 
-fn preload_script(styles: &IndexMap<String, String>) -> String {
-    let styles = styles
+#[derive(Clone, Debug)]
+struct Style {
+    css: String,
+    order: usize,
+}
+
+fn style_data(styles: &IndexMap<String, Style>) -> Value {
+    styles
         .iter()
-        .map(|(id, css)| json!({"id": id, "css": css}))
-        .collect::<Vec<_>>();
+        .map(|(id, style)| json!({"id": id, "css": style.css, "order": style.order}))
+        .collect()
+}
+
+fn preload_script(styles: &IndexMap<String, Style>) -> String {
     format!(
         "{};\n{}",
-        PREPAINT_JS.replace("$STYLES", &json!(styles).to_string()),
+        PREPAINT_JS.replace("$STYLES", &style_data(styles).to_string()),
         WATCHER_JS
     )
 }
@@ -305,15 +345,14 @@ fn steam_package_cl(href: &str) -> Option<String> {
 
 #[derive(Clone, Debug)]
 struct Tab {
-    id: String,
     session: String,
     title: String,
     url: String,
     classes: Vec<String>,
     initialized: bool,
-    applied_styles: IndexMap<String, String>,
+    applied_styles: IndexMap<String, Style>,
     preload_script_id: Option<String>,
-    pending_add: IndexMap<String, String>,
+    pending_add: IndexMap<String, Style>,
     pending_remove: Vec<String>,
 }
 
@@ -922,7 +961,6 @@ impl Browser {
         }
         let latest = self.pending_target_info.lock().await.remove(id);
         let tab = Tab {
-            id: id.to_owned(),
             session: session.to_owned(),
             title: latest
                 .as_ref()
@@ -1255,10 +1293,16 @@ impl Browser {
         self.repairs.lock().await.remove(id);
     }
 
-    pub async fn inject_css(&self, selector: &str, css: &str, id: &str) {
+    pub async fn inject_css(&self, selector: &str, css: &str, id: &str, order: usize) {
         let mut tabs = self.tabs.lock().await;
         for tab in tabs.values_mut().filter(|x| x.compare(selector)) {
-            tab.pending_add.insert(id.to_owned(), css.to_owned());
+            tab.pending_add.insert(
+                id.to_owned(),
+                Style {
+                    css: css.to_owned(),
+                    order,
+                },
+            );
         }
     }
 
@@ -1271,12 +1315,25 @@ impl Browser {
         }
     }
 
-    pub async fn inject_on_tab(&self, target_id: &str, selector: &str, css: &str, id: &str) {
+    pub async fn inject_on_tab(
+        &self,
+        target_id: &str,
+        selector: &str,
+        css: &str,
+        id: &str,
+        order: usize,
+    ) {
         let mut tabs = self.tabs.lock().await;
         if let Some(tab) = tabs.get_mut(target_id)
             && tab.compare(selector)
         {
-            tab.pending_add.insert(id.to_owned(), css.to_owned());
+            tab.pending_add.insert(
+                id.to_owned(),
+                Style {
+                    css: css.to_owned(),
+                    order,
+                },
+            );
         }
     }
 
@@ -1319,21 +1376,8 @@ impl Browser {
             adds.len(),
             removes.len()
         );
-        let add = adds
-            .iter()
-            .map(|(id, css)| json!({"id": id, "css": css}))
-            .collect::<Vec<_>>();
-        let js_data = json!({"add": add, "remove": &removes}).to_string();
-        let extra = if remove_all_first {
-            "expected.clear(); document.querySelectorAll('.css-loader-style').forEach(x => x.remove());"
-        } else {
-            ""
-        };
-        let mut js = String::from("\n        (function() {\n            let css_data = ");
-        js.push_str(&js_data);
-        js.push_str(";\n\n            const expected = window.__cssLoaderExpected instanceof Set ? window.__cssLoaderExpected : (window.__cssLoaderExpected = new Set());\n\n            ");
-        js.push_str(extra);
-        js.push_str("\n\n            if (document.head && !document.getElementById('test_css_loaded')) {\n                const marker = document.createElement('div');\n                marker.id = 'test_css_loaded';\n                document.head.append(marker);\n            }\n\n            css_data.add.forEach(x => {\n                expected.add(x.id);\n                if (document.getElementById(x.id) !== null){\n                    return;\n                }\n\n                let style = document.createElement('style');\n\t            style.id = x.id;\n                style.classList.add('css-loader-style');\n\t            document.head.append(style);\n\t            style.textContent = x.css;\n            });\n            \n            css_data.remove.forEach(x => {\n                expected.delete(x);\n                let style = document.getElementById(x);\n                style?.parentNode.removeChild(style);\n            });\n        })()\n        ");
+        let data = json!({"add": style_data(&adds), "remove": removes, "reset": remove_all_first});
+        let js = COMMIT_JS.replace("$DATA", &data.to_string());
         while retry > 0 {
             retry -= 1;
             let cdp = self.connection.lock().await.clone();
@@ -1349,11 +1393,10 @@ impl Browser {
                     if remove_all_first {
                         tab.applied_styles.clear();
                     }
-                    for (style_id, css) in &adds {
-                        if !tab.applied_styles.contains_key(style_id) {
-                            tab.applied_styles.insert(style_id.clone(), css.clone());
-                            changed = true;
-                        }
+                    if !adds.is_empty() {
+                        tab.applied_styles.extend(adds);
+                        tab.applied_styles.sort_by_key(|_, style| style.order);
+                        changed = true;
                     }
                     for style_id in &removes {
                         changed |= tab.applied_styles.shift_remove(style_id).is_some();
@@ -1376,48 +1419,10 @@ impl Browser {
         json!({"success": false, "message": "Css Commit Retry Count Exceeded"})
     }
 
-    pub async fn remove_all(&self) {
-        let ids: Vec<String> = {
-            let mut tabs = self.tabs.lock().await;
-            tabs.values_mut()
-                .map(|tab| {
-                    tab.pending_add.clear();
-                    tab.pending_remove.clear();
-                    tab.id.clone()
-                })
-                .collect()
-        };
-        for id in ids {
-            let Some(session) = self.tabs.lock().await.get(&id).map(|x| x.session.clone()) else {
-                continue;
-            };
-            let mut retry = 3;
-            while retry > 0 {
-                retry -= 1;
-                let cdp = self.connection.lock().await.clone();
-                if let Some(cdp) = &cdp
-                    && evaluate(cdp, &session, REMOVE_ALL_JS, true).await.is_some()
-                {
-                    let styles_changed = {
-                        let mut tabs = self.tabs.lock().await;
-                        let Some(tab) = tabs.get_mut(&id) else {
-                            break;
-                        };
-                        let changed = !tab.applied_styles.is_empty();
-                        tab.applied_styles.clear();
-                        changed
-                    };
-                    if styles_changed {
-                        self.update_preload_script(&id, cdp, &session).await;
-                    }
-                    break;
-                }
-                if let Some(cdp) = &cdp {
-                    cdp.stats.retries.fetch_add(1, Ordering::Relaxed);
-                }
-                log::warn!("Transaction failed! retrying in 0.2 seconds");
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
+    pub async fn clear_pending(&self) {
+        for tab in self.tabs.lock().await.values_mut() {
+            tab.pending_add.clear();
+            tab.pending_remove.clear();
         }
     }
 }
@@ -1788,7 +1793,6 @@ mod tests {
 
     fn tab(title: &str, url: &str) -> Tab {
         Tab {
-            id: String::new(),
             session: String::new(),
             title: title.to_owned(),
             url: url.to_owned(),
@@ -1834,6 +1838,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn toggling_and_reloading_keep_priority_order_and_drop_stale_styles() {
+        use std::fs;
+
+        let _serial = connection_test_lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("themes");
+        for (name, priority) in [("first", 10), ("last", -1), ("middle", 0)] {
+            let path = root.join(name);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("theme.css"), name).unwrap();
+            fs::write(path.join("PRIORITY"), priority.to_string()).unwrap();
+        }
+        let backend = Backend::open_for_tests(root.clone(), "test").await.unwrap();
+        connect_steam_popup(&backend.browser).await;
+        let applied = async || {
+            let tabs = backend.browser.tabs.lock().await;
+            tabs["popup"]
+                .applied_styles
+                .values()
+                .map(|style| style.css.clone())
+                .collect::<Vec<_>>()
+        };
+        for name in ["first", "last", "middle"] {
+            backend.set_theme_state(name, true, false, false).await;
+        }
+        assert_eq!(applied().await, ["last", "middle", "first"]);
+        backend.set_theme_state("last", false, false, false).await;
+        backend.set_theme_state("last", true, false, false).await;
+        assert_eq!(applied().await, ["last", "middle", "first"]);
+        backend.delete_theme("middle").await;
+        backend.force_reinject("popup").await;
+        assert_eq!(applied().await, ["last", "first"]);
+
+        fs::remove_dir_all(root.join("last")).unwrap();
+        backend.browser.inject_css(".*", "stale", "stale", 0).await;
+        backend.reset().await;
+        assert_eq!(applied().await, ["first"]);
+    }
+
+    #[tokio::test]
     async fn deleting_an_enabled_theme_commits_removal_even_on_disk_error() {
         use std::fs;
 
@@ -1855,7 +1899,10 @@ mod tests {
             );
             {
                 let tabs = backend.browser.tabs.lock().await;
-                assert_eq!(tabs["popup"].applied_styles.values().next().unwrap(), css);
+                assert_eq!(
+                    tabs["popup"].applied_styles.values().next().unwrap().css,
+                    css
+                );
             }
             if name == "failure" {
                 // A file in place of the theme directory fails deletion even as root.

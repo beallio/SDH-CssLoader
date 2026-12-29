@@ -128,14 +128,13 @@ export function BrowserSearchFields({
               }}
             />
             <style>
-              {/* The CSS Selector god has done it again */}
               {`
-                .CSSLoader_FilterDropDown_Container > button > div > div {
+                .CSSLoader_FilterDropDown_Container .${gamepadDialogClasses.DropDownControlButtonContents} div {
                   width: 100%;
                   display: flex;
                   align-items: start;
                 }
-                .CSSLoader_FilterDropDown_Container > button > div > .${gamepadDialogClasses.Spacer} {
+                .CSSLoader_FilterDropDown_Container .${gamepadDialogClasses.DropDownControlButtonContents} .${gamepadDialogClasses.Spacer} {
                   width: 0;
                 }
               `}
@@ -185,17 +184,7 @@ export function BrowserSearchFields({
           </div>
           <style>
             {`
-              .CssLoader_ThemeBrowser_ScaleSlider > div > div > .${
-                // @ts-ignore
-                gamepadDialogClasses.FieldChildrenInner
-              } {
-                min-width: 100% !important;
-              }
-              /* May 16 2026 Patch */
-              .CssLoader_ThemeBrowser_ScaleSlider .${
-                // @ts-ignore
-                gamepadDialogClasses.FieldChildrenInner
-              } {
+              .CssLoader_ThemeBrowser_ScaleSlider .${gamepadDialogClasses.FieldChildrenInner} {
                 min-width: 100% !important;
               }
             `}
