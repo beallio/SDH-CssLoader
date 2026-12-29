@@ -330,7 +330,9 @@ impl Tab {
             > = LazyLock::new(Default::default);
             let mut patterns = PATTERNS.lock().unwrap();
             if !patterns.contains_key(selector) {
-                let pattern = fancy_regex::Regex::new(&format!("^({selector})"))
+                // Whole-title match, as upstream's re.match(f"^({tab_name})$"); a prefix match let
+                // "Steam" (desktop) style the "Steam Big Picture Mode" window.
+                let pattern = fancy_regex::Regex::new(&format!("^({selector})$"))
                     .inspect_err(|error| log::warn!("Invalid title selector '{selector}': {error}"))
                     .ok();
                 patterns.insert(selector.to_owned(), pattern);
@@ -1782,6 +1784,47 @@ mod tests {
         })
         .await;
         assert!(initialized.is_ok(), "the Steam popup was never initialized");
+    }
+
+    fn tab(title: &str, url: &str) -> Tab {
+        Tab {
+            id: String::new(),
+            session: String::new(),
+            title: title.to_owned(),
+            url: url.to_owned(),
+            classes: Vec::new(),
+            initialized: false,
+            applied_styles: IndexMap::new(),
+            preload_script_id: None,
+            pending_add: IndexMap::new(),
+            pending_remove: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn default_aliases_match_live_steam_windows() {
+        let mappings = crate::model::default_mappings();
+        let matches = |alias: &str, tab: &Tab| {
+            crate::model::expand_tabs(&[alias.to_owned()], &IndexMap::new(), &mappings)
+                .unwrap()
+                .iter()
+                .any(|selector| tab.compare(selector))
+        };
+        // Target as reported by Steam on steamdeck-vm (2026-12-29); the match relies on useragent=.
+        let big_picture = tab(
+            "Steam Big Picture Mode",
+            "about:blank?createflags=6292738&minwidth=853&minheight=534&pid=0&browser=-1&browserType=4&useragent=Valve%20Steam%20Gamepad",
+        );
+        assert!(matches("SP", &big_picture));
+        assert!(matches("All", &big_picture));
+        assert!(!matches("desktop", &big_picture));
+        assert!(!matches("Steam", &big_picture));
+        for title in ["Steam", "SteamLibraryWindow"] {
+            assert!(matches(
+                "desktop",
+                &tab(title, "https://steamloopback.host/")
+            ));
+        }
     }
 
     #[tokio::test]
