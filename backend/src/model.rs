@@ -48,17 +48,14 @@ impl Inject {
             .map_err(|e| e.to_string())?
             .replace("\r\n", "\n")
             .replace('\r', "\n");
-        let mut css = CLASS_PATTERN
-            .replace_all(&source, |captures: &regex::Captures<'_>| {
-                let token = &captures[0][1..];
-                mappings
-                    .get(token)
-                    .map(|x| format!(".{x}"))
-                    .unwrap_or_else(|| captures[0].to_owned())
-            })
-            .into_owned();
-        css = css.replace('\\', "\\\\").replace('`', "\\`");
-        css = CLASS_ATTR_PATTERN
+        let css = CLASS_PATTERN.replace_all(&source, |captures: &regex::Captures<'_>| {
+            let token = &captures[0][1..];
+            mappings
+                .get(token)
+                .map(|x| format!(".{x}"))
+                .unwrap_or_else(|| captures[0].to_owned())
+        });
+        let css = CLASS_ATTR_PATTERN
             .replace_all(&css, |captures: &regex::Captures<'_>| {
                 let matched = &captures[0];
                 let token = &matched[9..matched.len() - 2];
@@ -75,7 +72,7 @@ impl Inject {
                     .unwrap_or_else(|| matched.to_owned())
             })
             .into_owned();
-        self.css = Some(css.replace('\\', "\\\\").replace('`', "\\`"));
+        self.css = Some(css);
         Ok(())
     }
 }
@@ -654,9 +651,9 @@ fn parse_hex_rgb(value: &str) -> Option<(i32, i32, i32)> {
     }
     if digits.len() < 6 {
         Some((
-            i32::from_str_radix(&digits[0..1], 16).ok()?,
-            i32::from_str_radix(&digits[1..2], 16).ok()?,
-            i32::from_str_radix(&digits[2..3], 16).ok()?,
+            i32::from_str_radix(&digits[0..1], 16).ok()? * 17,
+            i32::from_str_radix(&digits[1..2], 16).ok()? * 17,
+            i32::from_str_radix(&digits[2..3], 16).ok()? * 17,
         ))
     } else {
         Some((
@@ -678,7 +675,7 @@ fn parse_hsl(value: &str) -> Option<(i32, i32, i32)> {
     let l: f64 = parts[2].trim().strip_suffix('%')?.parse::<f64>().ok()? / 100.0;
     let h = h / 360.0;
     if s == 0.0 {
-        let gray = (l * 100.0) as i32;
+        let gray = (l * 255.0) as i32;
         return Some((gray, gray, gray));
     }
     let m2 = if l <= 0.5 {
@@ -1184,9 +1181,35 @@ mod tests {
     }
 
     #[test]
+    fn hex_rgb_expands_short_channels_and_ignores_alpha() {
+        assert_eq!(parse_hex_rgb("#fff"), Some((255, 255, 255)));
+        assert_eq!(parse_hex_rgb("#808080"), Some((128, 128, 128)));
+        assert_eq!(parse_hex_rgb("#0f08"), Some((0, 255, 0)));
+    }
+
+    #[test]
+    fn hsl_uses_the_same_channel_scale_for_gray_and_color() {
+        assert_eq!(parse_hsl("hsl(0, 0%, 50%)"), Some((127, 127, 127)));
+        assert_eq!(parse_hsl("hsl(120, 100%, 50%)"), Some((0, 255, 0)));
+    }
+
+    #[test]
     fn negative_hue_wraps_and_fractional_hsl_parses() {
         assert_eq!(parse_hsl("hsl(0, 50%, 50%)"), Some((191, 63, 63)));
         assert!(parse_hsl("hsl(180, 50.5%, 40%)").is_some());
+    }
+
+    #[test]
+    fn class_mapping_preserves_css_escapes_and_backticks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("icons.css");
+        let css = r#".Old[class*="Old"]::before { content: "\f101"; } /* ` */"#;
+        fs::write(&path, css).unwrap();
+        let mut inject = Inject::new(path, vec!["desktop".into()], None);
+        inject
+            .load(&HashMap::from([("Old".into(), "New".into())]))
+            .unwrap();
+        assert_eq!(inject.css.unwrap(), css.replace("Old", "New"));
     }
 
     #[test]

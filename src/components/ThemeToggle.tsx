@@ -17,7 +17,7 @@ export const ThemeToggle: VFC<{
   showModalButtonPrompt?: boolean;
   isFullscreen?: boolean;
 }> = ({ data, collapsible = false, showModalButtonPrompt = false, isFullscreen = false }) => {
-  const { updateStatuses, setGlobalState, isInstalling } = useCssLoaderState();
+  const { updateStatuses, isInstalling } = useCssLoaderState();
   const [collapsed, setCollapsed] = useState<boolean>(true);
 
   const [render, rerender] = useRerender();
@@ -52,14 +52,7 @@ export const ThemeToggle: VFC<{
   const updateButtonProps =
     updateStatus === "outdated"
       ? {
-          onSecondaryButton: async () => {
-            await installTheme(data.id);
-            // This just updates the updateStatuses arr to know that this theme now is up to date, no need to re-fetch the API to know that
-            setGlobalState(
-              "updateStatuses",
-              updateStatuses.map((e) => (e[0] === data.id ? [data.id, "installed", false] : e))
-            );
-          },
+          onSecondaryButton: () => installTheme(data.id),
           onSecondaryActionDescription: "Update Theme",
         }
       : {};

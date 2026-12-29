@@ -441,6 +441,7 @@ impl Backend {
     }
 
     async fn delete_theme(&self, name: &str) -> Value {
+        let _mutation = self.mutations.lock().await;
         let mut core = self.core.lock().await;
         let Some(index) = core.themes.iter().position(|x| x.name == name) else {
             return result(false, format!("Could not find theme {name}"));
@@ -449,13 +450,18 @@ impl Backend {
             return result(false, "Can't delete a bundled theme");
         }
         remove_theme(&mut core, &self.browser, index).await;
-        let path = core.themes[index].theme_path.clone();
-        if let Err(error) = fs::remove_dir_all(path) {
-            return result(false, error.to_string());
-        }
-        core.themes.remove(index);
-        rebuild_inject_indices(&mut core);
-        result(true, "Success")
+        let outcome = match fs::remove_dir_all(&core.themes[index].theme_path) {
+            Ok(()) => {
+                core.themes.remove(index);
+                rebuild_inject_indices(&mut core);
+                result(true, "Success")
+            }
+            Err(error) => result(false, error),
+        };
+        drop(core);
+        // The theme is disabled even if its directory could not be deleted.
+        self.browser.commit_all(false).await;
+        outcome
     }
 
     async fn generate_preset(&self, name: &str, selected: Option<&[String]>) -> Value {

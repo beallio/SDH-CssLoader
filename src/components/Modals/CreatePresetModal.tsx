@@ -2,6 +2,7 @@ import { ConfirmModal, TextField } from "@decky/ui";
 import { useState } from "react";
 import * as python from "../../python";
 import { CssLoaderContextProvider, useCssLoaderState } from "../../state";
+import { Flags } from "../../ThemeTypes";
 
 export function CreatePresetModalRoot({ closeModal }: { closeModal: any }) {
   return (
@@ -18,12 +19,22 @@ function CreatePresetModal({ closeModal }: { closeModal: () => void }) {
   const { localThemeList, selectedPreset } = useCssLoaderState();
   const [presetName, setPresetName] = useState<string>("");
   const enabledNumber = localThemeList.filter((e) => e.enabled).length;
+  const baseName = presetName.replace(/\.profile$/, "");
+  // Same lookup as the backend's generate_preset, which overwrites a matching profile.
+  const existingProfile = localThemeList.find(
+    (e) => e.flags.includes(Flags.isPreset) && (e.name === `${baseName}.profile` || e.name === baseName)
+  );
+  const profileName = existingProfile?.name ?? `${baseName}.profile`;
 
   return (
     <ConfirmModal
       strTitle="Create Profile"
-      strDescription={`This profile will combine all ${enabledNumber} themes you currently have enabled. Enabling/disabling it will toggle them all at once.`}
-      strOKButtonText="Create"
+      strDescription={
+        existingProfile
+          ? `A profile named "${existingProfile.display_name}" already exists. Replacing it saves your ${enabledNumber} enabled themes in it instead.`
+          : `This profile will combine all ${enabledNumber} themes you currently have enabled. Enabling/disabling it will toggle them all at once.`
+      }
+      strOKButtonText={existingProfile ? "Replace" : "Create"}
       onCancel={closeModal}
       onOK={async () => {
         if (presetName.length === 0) {
@@ -36,7 +47,7 @@ function CreatePresetModal({ closeModal }: { closeModal: () => void }) {
         if (selectedPreset) {
           await python.setThemeState(selectedPreset?.name, false);
         }
-        await python.setThemeState(presetName + ".profile", true);
+        await python.setThemeState(profileName, true);
         await python.getInstalledThemes();
         closeModal();
       }}
