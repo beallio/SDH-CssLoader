@@ -21,6 +21,7 @@ use std::{
 use tokio::sync::{Mutex, watch};
 
 static BACKEND: OnceLock<Arc<Backend>> = OnceLock::new();
+const SERVER_PORT: u16 = 35821;
 const MAX_MANIFEST_VERSION: u64 = 9;
 const MAPPING_REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const HISTORY_URL: &str = "https://beallio.github.io/steamui-watch/mappings.json";
@@ -55,7 +56,7 @@ struct Core {
     /// Last requested 2.2 client, including attempts that needed the 2.1 fallback.
     mapping_target: Option<MappingTarget>,
     busy: bool,
-    server_enabled: bool,
+    server: Option<tokio::task::JoinHandle<()>>,
     watcher: Option<RecommendedWatcher>,
 }
 
@@ -103,7 +104,7 @@ impl Backend {
                 observed_version: None,
                 mapping_target: None,
                 busy: false,
-                server_enabled: false,
+                server: None,
                 watcher: None,
             }),
             mutations: Mutex::new(()),
@@ -132,7 +133,7 @@ impl Backend {
                 observed_version: None,
                 mapping_target: None,
                 busy: false,
-                server_enabled: false,
+                server: None,
                 watcher: None,
             }),
             mutations: Mutex::new(()),
@@ -179,8 +180,10 @@ impl Backend {
             self.core.lock().await.injects.len(),
             settings.3
         );
-        if settings.1 {
-            let _ = self.enable_server().await;
+        if settings.1
+            && let Err(error) = self.enable_server(SERVER_PORT).await
+        {
+            log::error!("CSS_Loader server failed to start: {error}");
         }
         let backend = Arc::downgrade(self);
         tokio::spawn(async move {
@@ -235,21 +238,34 @@ impl Backend {
         json!({"fails": errors})
     }
 
-    async fn enable_server(self: &Arc<Self>) -> Value {
-        {
-            let mut core = self.core.lock().await;
-            if core.server_enabled {
-                return result(false, "Nothing to do!");
-            }
-            core.server_enabled = true;
-            let cef_flag = core.steam.join(".cef-enable-remote-debugging");
-            if !cef_flag.exists()
-                && let Err(error) = fs::write(cef_flag, [])
-            {
-                log::warn!("Failed to create steam cef flag. {error}");
-            }
+    async fn enable_server(self: &Arc<Self>, port: u16) -> Result<u16, String> {
+        let mut core = self.core.lock().await;
+        if core.server.is_some() {
+            return Err("Nothing to do!".into());
         }
-        server::start(Arc::downgrade(self));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .map_err(|e| e.to_string())?;
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let cef_flag = core.steam.join(".cef-enable-remote-debugging");
+        if !cef_flag.exists()
+            && let Err(error) = fs::write(cef_flag, [])
+        {
+            log::warn!("Failed to create steam cef flag. {error}");
+        }
+        core.server = Some(server::start(Arc::downgrade(self), listener));
+        log::info!("Started CSS_Loader server on port {port}");
+        Ok(port)
+    }
+
+    async fn disable_server(&self) -> Value {
+        let mut core = self.core.lock().await;
+        let Some(task) = core.server.take() else {
+            return result(false, "Nothing to do!");
+        };
+        // Wait for the listener to drop before another enable can bind the port.
+        task.abort();
+        let _ = task.await;
         result(true, "Success")
     }
 
@@ -620,11 +636,18 @@ async fn dispatch(backend: &Arc<Backend>, method: &str, args: Vec<Value>) -> Res
         }
         "enable_server" => {
             require_count(method, &args, 0, 0)?;
-            Ok(backend.enable_server().await)
+            Ok(match backend.enable_server(SERVER_PORT).await {
+                Ok(_) => result(true, "Success"),
+                Err(error) => result(false, error),
+            })
+        }
+        "disable_server" => {
+            require_count(method, &args, 0, 0)?;
+            Ok(backend.disable_server().await)
         }
         "get_server_state" => {
             require_count(method, &args, 0, 0)?;
-            Ok(Value::Bool(backend.core.lock().await.server_enabled))
+            Ok(Value::Bool(backend.core.lock().await.server.is_some()))
         }
         "get_watch_state" => {
             require_count(method, &args, 0, 0)?;
@@ -756,6 +779,7 @@ pub async fn dispatch_http(
         | "get_themes"
         | "reset"
         | "enable_server"
+        | "disable_server"
         | "get_server_state"
         | "get_watch_state"
         | "get_backend_version"
@@ -1818,6 +1842,34 @@ mod tests {
         "module_mappings":{"C":{"name":"Menu","ids":{"10":"1","20":"1","30":"1"},
             "classname_mappings":{"Item":{"0":"seed","10":"old","20":"preview","30":"current"}}}}
     }"#;
+
+    #[tokio::test]
+    async fn disabling_server_releases_its_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Backend::open_for_tests(dir.path().join("themes"), "test")
+            .await
+            .unwrap();
+        let port = backend.enable_server(0).await.unwrap();
+        let addr = ("127.0.0.1", port);
+        assert_eq!(
+            dispatch(&backend, "get_server_state", vec![])
+                .await
+                .unwrap(),
+            json!(true)
+        );
+        assert!(tokio::net::TcpListener::bind(addr).await.is_err());
+
+        dispatch_http(&backend, "disable_server", &Map::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            dispatch(&backend, "get_server_state", vec![])
+                .await
+                .unwrap(),
+            json!(false)
+        );
+        let _listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    }
 
     #[tokio::test]
     async fn reattaching_resolves_cached_history_for_the_new_client_and_branch() {

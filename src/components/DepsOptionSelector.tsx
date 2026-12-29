@@ -3,16 +3,21 @@ import * as python from "../python";
 
 export function DepsOptionSelector({
   themeName,
-  closeModal = undefined,
+  closeModal,
+  onConfirm,
 }: {
   themeName: string;
-  closeModal?: any;
+  closeModal?: () => void;
+  onConfirm: (includeDeps: boolean) => Promise<void>;
 }) {
-  function enableTheme(enableDeps: boolean = true, enableDepValues: boolean = true) {
-    python.resolve(python.setThemeState(themeName, true, enableDeps, enableDepValues), () => {
-      python.getInstalledThemes();
-      closeModal && closeModal();
-    });
+  async function enableTheme(enableDeps: boolean, enableDepValues: boolean) {
+    closeModal?.();
+    const res = await python.setThemeState(themeName, true, enableDeps, enableDepValues);
+    if (!res.success || res.result?.success === false) {
+      python.toast("Failed to enable theme", res.success ? res.result.message : res.result);
+      return;
+    }
+    if (await python.getInstalledThemes()) await onConfirm(enableDeps);
   }
   return (
     <Focusable style={{ display: "flex" }}>

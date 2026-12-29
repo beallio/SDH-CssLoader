@@ -7,6 +7,7 @@ import {
   getWatchState,
   getServerState,
   enableServer,
+  disableServer,
   toggleWatchState,
   getBetaTranslationsState,
   getMappingsFormat,
@@ -64,6 +65,7 @@ export function PluginSettings() {
 
   async function setServer(enabled: boolean) {
     if (enabled) await enableServer();
+    else await disableServer();
     await booleanStoreWrite("server", enabled);
     await fetchServerState();
   }

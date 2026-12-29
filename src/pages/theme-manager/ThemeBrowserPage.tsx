@@ -1,13 +1,20 @@
 import { Focusable } from "@decky/ui";
-import { useLayoutEffect, useState, FC, useEffect, useRef } from "react";
-import * as python from "../../python";
-import { getThemes } from "../../api";
-import { logInWithShortToken } from "../../api";
+import {
+  ComponentProps,
+  FC,
+  MutableRefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import isEqual from "lodash/isEqual";
-
-// Interfaces for the JSON objects the lists work with
+import * as python from "../../python";
+import { connectionError, getThemes, logInWithShortToken } from "../../api";
+import { ThemeQueryRequest, ThemeQueryResponse } from "../../apiTypes";
 import { useCssLoaderState } from "../../state";
 import { BrowserSearchFields, VariableSizeCard, LoadMoreButton } from "../../components";
+import { LoadStatus, StatusMessage } from "../../components/StatusMessage";
 
 export const ThemeBrowserPage: FC = () => {
   const {
@@ -16,23 +23,10 @@ export const ThemeBrowserPage: FC = () => {
     apiShortToken,
     apiFullToken,
     serverFilters,
-    browserCardSize = 3,
     prevSearchOpts,
-    backendVersion,
     forceScrollBackUp,
     setGlobalState,
   } = useCssLoaderState();
-
-  function reloadThemes() {
-    getThemes(searchOpts, "/themes", "browseThemeList", setSnapIndex);
-    python.reloadBackend();
-  }
-
-  useEffect(() => {
-    if (!isEqual(prevSearchOpts, searchOpts) || themeArr.total === 0) {
-      getThemes(searchOpts, "/themes", "browseThemeList", setSnapIndex);
-    }
-  }, [searchOpts, prevSearchOpts]);
 
   // Runs upon opening the page every time
   useLayoutEffect(() => {
@@ -44,7 +38,6 @@ export const ThemeBrowserPage: FC = () => {
     python.getInstalledThemes();
   }, []);
 
-  const endOfPageRef = useRef<HTMLElement>();
   const firstCardRef = useRef<HTMLElement>();
   useLayoutEffect(() => {
     if (forceScrollBackUp) {
@@ -56,6 +49,55 @@ export const ThemeBrowserPage: FC = () => {
     }
   }, []);
 
+  return (
+    <ThemeBrowser
+      themeArr={themeArr}
+      themeArrVarName="browseThemeList"
+      searchOpts={searchOpts}
+      searchOptsVarName="themeSearchOpts"
+      prevSearchOpts={prevSearchOpts}
+      prevSearchOptsVarName="prevSearchOpts"
+      unformattedFilters={serverFilters}
+      unformattedFiltersVarName="serverFilters"
+      getTargetsPath="/themes/filters?type=CSS"
+      fetchPath="/themes"
+      firstCardRef={firstCardRef}
+    />
+  );
+};
+
+export function ThemeBrowser({
+  themeArr,
+  themeArrVarName,
+  fetchPath,
+  firstCardRef,
+  prevSearchOpts,
+  ...fields
+}: Omit<ComponentProps<typeof BrowserSearchFields>, "onReload"> & {
+  themeArr: ThemeQueryResponse;
+  themeArrVarName: string;
+  fetchPath: string;
+  firstCardRef?: MutableRefObject<HTMLElement | undefined>;
+  prevSearchOpts: ThemeQueryRequest;
+}) {
+  const { searchOpts, requiresAuth, prevSearchOptsVarName } = fields;
+  const { backendVersion, browserCardSize = 3, apiMeData } = useCssLoaderState();
+  const account = requiresAuth ? apiMeData : undefined;
+  const [status, setStatus] = useState<LoadStatus>(themeArr.total ? "ok" : "loading");
+
+  async function loadThemes() {
+    setStatus("loading");
+    const result = await getThemes(searchOpts, fetchPath, themeArrVarName, setSnapIndex, requiresAuth);
+    if (result) setStatus(result);
+  }
+
+  useEffect(() => {
+    if (!isEqual(prevSearchOpts, searchOpts) || themeArr.total === 0) {
+      loadThemes();
+    }
+  }, [searchOpts, prevSearchOpts, account]);
+
+  const endOfPageRef = useRef<HTMLElement>();
   const [indexToSnapTo, setSnapIndex] = useState<number>(-1);
   useEffect(() => {
     if (endOfPageRef?.current) {
@@ -63,19 +105,31 @@ export const ThemeBrowserPage: FC = () => {
     }
   }, [indexToSnapTo]);
 
+  const searchFields = (
+    <BrowserSearchFields
+      {...fields}
+      onReload={() => {
+        loadThemes();
+        python.reloadBackend();
+      }}
+    />
+  );
+  if (status !== "ok") {
+    return (
+      <>
+        {searchFields}
+        <StatusMessage
+          status={status}
+          message={status === "error" ? connectionError : undefined}
+          onRetry={loadThemes}
+        />
+      </>
+    );
+  }
+
   return (
     <>
-      <BrowserSearchFields
-        searchOpts={searchOpts}
-        searchOptsVarName="themeSearchOpts"
-        prevSearchOptsVarName="prevSearchOpts"
-        unformattedFilters={serverFilters}
-        unformattedFiltersVarName="serverFilters"
-        getTargetsPath="/themes/filters?type=CSS"
-        onReload={() => {
-          reloadThemes();
-        }}
-      />
+      {searchFields}
       {/* I wrap everything in a Focusable, because that ensures that the dpad/stick navigation works correctly */}
       <Focusable
         style={{
@@ -96,7 +150,7 @@ export const ThemeBrowserPage: FC = () => {
               data={e}
               cols={browserCardSize}
               searchOpts={searchOpts}
-              prevSearchOptsVarName="prevSearchOpts"
+              prevSearchOptsVarName={prevSearchOptsVarName}
             />
           ))}
       </Focusable>
@@ -112,14 +166,14 @@ export const ThemeBrowserPage: FC = () => {
         <div style={{ maxWidth: "50%" }}>
           <LoadMoreButton
             themeArr={themeArr}
-            themeArrVarName="browseThemeList"
+            themeArrVarName={themeArrVarName}
             origSearchOpts={searchOpts}
-            paramStrFilterPrepend="CSS."
-            fetchPath="/themes"
+            requiresAuth={requiresAuth}
+            fetchPath={fetchPath}
             setSnapIndex={setSnapIndex}
           />
         </div>
       </div>
     </>
   );
-};
+}

@@ -1,8 +1,8 @@
 import { DialogButton } from "@decky/ui";
-import { useState, Dispatch, SetStateAction, useEffect } from "react";
+import { useState } from "react";
 import { ThemeQueryRequest, ThemeQueryResponse } from "../../apiTypes";
-import { generateParamStr } from "../../logic";
-import { genericGET } from "../../api";
+import { connectionError, fetchThemePage } from "../../api";
+import { toast } from "../../python";
 import { useCssLoaderState } from "../../state";
 
 export function LoadMoreButton({
@@ -10,56 +10,40 @@ export function LoadMoreButton({
   origSearchOpts,
   themeArr,
   themeArrVarName,
-  paramStrFilterPrepend = "",
-  setSnapIndex = undefined,
+  requiresAuth = false,
+  setSnapIndex,
 }: {
   fetchPath: string;
   origSearchOpts: ThemeQueryRequest;
   themeArrVarName: string;
   themeArr: ThemeQueryResponse;
-  paramStrFilterPrepend: string;
-  setSnapIndex?: Dispatch<SetStateAction<number>>;
+  requiresAuth?: boolean;
+  setSnapIndex: (i: number) => void;
 }) {
-  const { setGlobalState } = useCssLoaderState();
-  const [loadMoreCurPage, setLoadMorePage] = useState<number>(1);
-  const [loading, setLoading] = useState<boolean>(false);
+  const { getGlobalState, setGlobalState } = useCssLoaderState();
+  const [loading, setLoading] = useState(false);
 
-  function loadMore() {
+  async function loadMore() {
     setLoading(true);
-    // This just changes "All" to "", as that is what the backend looks for
-    let searchOptClone = { ...origSearchOpts };
-    searchOptClone.page = loadMoreCurPage + 1;
-    const searchOpts = generateParamStr(
-      searchOptClone.filters !== "All" ? searchOptClone : { ...searchOptClone, filters: "" },
-      paramStrFilterPrepend
-    );
-    genericGET(`${fetchPath}${searchOpts}`).then((data) => {
-      if (data) {
-        setGlobalState(themeArrVarName, {
-          total: themeArr.total,
-          items: [...themeArr.items, ...data.items],
-        });
-        if (setSnapIndex) {
-          setSnapIndex(origSearchOpts.perPage * loadMoreCurPage - 1);
-        }
-        setLoadMorePage((curPage) => curPage + 1);
-      }
-      setLoading(false);
+    const page = Math.ceil(themeArr.items.length / origSearchOpts.perPage) + 1;
+    const data = await fetchThemePage({ ...origSearchOpts, page }, fetchPath, requiresAuth);
+    setLoading(false);
+    if (data === null || getGlobalState(themeArrVarName) !== themeArr) return;
+    if (!data?.items) {
+      toast("Load More Failed", connectionError);
+      return;
+    }
+    setGlobalState(themeArrVarName, {
+      total: data.total,
+      items: [...themeArr.items, ...data.items],
     });
+    setSnapIndex(themeArr.items.length - 1);
   }
 
-  useEffect(() => {
-    setLoadMorePage(1);
-  }, [origSearchOpts]);
+  if (themeArr.items.length >= themeArr.total) return null;
   return (
-    <>
-      {themeArr.items.length < themeArr.total ? (
-        <>
-          <DialogButton onClick={loadMore} disabled={loading}>
-            Load More
-          </DialogButton>
-        </>
-      ) : null}
-    </>
+    <DialogButton onClick={loadMore} disabled={loading}>
+      Load More
+    </DialogButton>
   );
 }

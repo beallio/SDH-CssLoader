@@ -1,15 +1,11 @@
-export function generateParamStr(origSearchOpts: any, filterPrepend: string = "") {
-  // This can be done with 'new URLSearchParams(obj)' but I want more control
-  const searchOpts = Object.assign({}, origSearchOpts);
-  if (filterPrepend) {
-    searchOpts.filters = filterPrepend + searchOpts.filters;
-  }
+import type { ThemeQueryRequest } from "../apiTypes";
+
+export function generateParamStr(searchOpts: ThemeQueryRequest, filterPrepend = "") {
   let paramString = "?";
-  Object.keys(searchOpts).forEach((key, i) => {
-    // @ts-ignore  typescript doesn't know how object.keys works 🙄
-    if (searchOpts[key]) {
-      // @ts-ignore
-      paramString += `${i !== 0 ? "&" : ""}${key}=${searchOpts[key]}`;
+  Object.entries(searchOpts).forEach(([key, value], i) => {
+    const param = key === "filters" ? filterPrepend + value : value;
+    if (param) {
+      paramString += `${i !== 0 ? "&" : ""}${key}=${encodeURIComponent(param)}`;
     }
   });
   return paramString;

@@ -1,27 +1,22 @@
 import { ModalRoot } from "@decky/ui";
 import { DepsOptionSelector } from "./DepsOptionSelector";
 import { Theme } from "../ThemeTypes";
-export function OptionalDepsModalRoot({
-  themeData,
-  closeModal,
-}: {
+
+interface OptionalDepsModalProps {
   themeData: Theme;
-  closeModal?: any;
-}) {
+  closeModal?: () => void;
+  onConfirm: (includeDeps: boolean) => Promise<void>;
+}
+
+export function OptionalDepsModalRoot(props: OptionalDepsModalProps) {
   return (
-    <ModalRoot onCancel={closeModal} onEscKeypress={closeModal}>
-      <OptionalDepsModal themeData={themeData} closeModal={closeModal} />
+    <ModalRoot onCancel={props.closeModal} onEscKeypress={props.closeModal}>
+      <OptionalDepsModal {...props} />
     </ModalRoot>
   );
 }
 
-export function OptionalDepsModal({
-  themeData,
-  closeModal,
-}: {
-  themeData: Theme;
-  closeModal: any;
-}) {
+export function OptionalDepsModal({ themeData, closeModal, onConfirm }: OptionalDepsModalProps) {
   return (
     <>
       <h1
@@ -45,7 +40,7 @@ export function OptionalDepsModal({
         configuration, and <b>Enable only this theme</b> will not enable any optional themes.
       </span>
 
-      <DepsOptionSelector themeName={themeData.name} closeModal={closeModal} />
+      <DepsOptionSelector themeName={themeData.name} closeModal={closeModal} onConfirm={onConfirm} />
     </>
   );
 }

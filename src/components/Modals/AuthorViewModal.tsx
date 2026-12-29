@@ -4,7 +4,7 @@ import { CssLoaderContextProvider, useCssLoaderState } from "../../state";
 import { Focusable, ModalRoot } from "@decky/ui";
 import { genericGET } from "../../api";
 import { PartialCSSThemeInfo, ThemeQueryResponse, UserInfo } from "../../apiTypes";
-import { ImSpinner5 } from "react-icons/im";
+import { LoadStatus, StatusMessage } from "../StatusMessage";
 import { VariableSizeCard } from "../ThemeManager";
 import { ThemeBrowserCardStyles } from "../Styles";
 import { SupporterIcon } from "../SupporterIcon";
@@ -37,18 +37,23 @@ function AuthorViewModal({
 }) {
   const { setGlobalState } = useCssLoaderState();
 
-  const [loaded, setLoaded] = useState<boolean>(false);
+  const [status, setStatus] = useState<LoadStatus>("loading");
   const [themes, setThemes] = useState<PartialCSSThemeInfo[]>([]);
 
   const firstThemeRef = useRef<HTMLDivElement>();
 
   async function fetchThemeData() {
-    const data: ThemeQueryResponse = await genericGET(
+    setStatus("loading");
+    const data: ThemeQueryResponse | undefined = await genericGET(
       `/users/${authorData.id}/themes?page=1&perPage=50&filters=CSS&order=Most Downloaded`
     );
-    if (data?.total && data.total > 0) {
+    if (!data) {
+      setStatus("error");
+    } else if (data.total === 0) {
+      setStatus("empty");
+    } else {
       setThemes(data.items);
-      setLoaded(true);
+      setStatus("ok");
     }
   }
   useEffect(() => {
@@ -56,16 +61,16 @@ function AuthorViewModal({
   }, []);
 
   useEffect(() => {
-    if (firstThemeRef?.current) {
+    if (status === "ok" && firstThemeRef.current) {
       setTimeout(() => {
         firstThemeRef?.current?.focus();
       }, 10);
     }
-  }, [loaded]);
+  }, [status]);
 
   return (
     <Focusable>
-      {loaded ? (
+      {status === "ok" ? (
         <>
           <style>
             {`
@@ -119,33 +124,17 @@ function AuthorViewModal({
           </Focusable>
         </>
       ) : (
-        <>
-          <style>
-            {`
-            @keyframes spin {
-              to {
-                transform: rotate(360deg);
-              }
-            }
-            .spinny {
-              animation: spin 1s linear infinite;
-            }
-          `}
-          </style>
-          <div
-            style={{
-              display: "flex",
-              width: "100%",
-              height: "100%",
-              gap: "1em",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <ImSpinner5 className="spinny" size={48} />
-            <span style={{ fontWeight: "bold", fontSize: "2.5em" }}>Loading</span>
-          </div>
-        </>
+        <StatusMessage
+          status={status}
+          message={
+            status === "empty"
+              ? "This author has no CSS themes yet."
+              : status === "error"
+              ? "Can't reach DeckThemes."
+              : undefined
+          }
+          onRetry={fetchThemeData}
+        />
       )}
     </Focusable>
   );

@@ -10,6 +10,7 @@ async fn main() -> std::io::Result<()> {
         .method("get_themes", |c, a| rpc(c, a, "get_themes"))
         .method("reset", |c, a| rpc(c, a, "reset"))
         .method("enable_server", |c, a| rpc(c, a, "enable_server"))
+        .method("disable_server", |c, a| rpc(c, a, "disable_server"))
         .method("get_server_state", |c, a| rpc(c, a, "get_server_state"))
         .method("get_watch_state", |c, a| rpc(c, a, "get_watch_state"))
         .method("get_backend_version", |c, a| {
