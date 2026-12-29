@@ -38,14 +38,15 @@ export function ThemeSettingsModalButtons({
   async function toggleStar() {
     if (apiFullToken) {
       setBlurButtons(true);
-      const newToken = await refreshToken();
-      if (themeData && newToken) {
-        apiToggleStar(themeData.id, isStarred, newToken).then((bool) => {
-          if (bool) {
-            setStarred((cur) => !cur);
-            setBlurButtons(false);
-          }
-        });
+      try {
+        const newToken = await refreshToken();
+        if (!newToken || !(await apiToggleStar(themeData.id, isStarred, newToken))) {
+          python.toast("Star Failed", "Can't reach DeckThemes. Try again later.");
+          return;
+        }
+        setStarred((cur) => !cur);
+      } finally {
+        setBlurButtons(false);
       }
     } else {
       python.toast("Not Logged In!", "You can only star themes if logged in.");

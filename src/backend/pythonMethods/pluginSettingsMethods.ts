@@ -6,6 +6,10 @@ export function enableServer() {
   return callBackend("enable_server");
 }
 
+export function disableServer() {
+  return callBackend("disable_server");
+}
+
 export async function getServerState() {
   const deckyRes = await callBackendAs(isBoolean, "get_server_state");
   if (!deckyRes.success) {

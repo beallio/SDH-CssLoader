@@ -1,12 +1,15 @@
 import { fetchNoCors } from "@decky/api";
 import { CssLoaderState } from "./state";
 import { toast, storeWrite, downloadThemeFromUrl, reloadBackend } from "./python";
-import { ThemeQueryRequest } from "./apiTypes";
+import { ThemeQueryRequest, ThemeQueryResponse } from "./apiTypes";
+import type { LoadStatus } from "./components/StatusMessage";
 import { generateParamStr, markInstalled } from "./logic";
 
 var globalState: CssLoaderState | undefined = undefined;
 // Logout bumps this; account replies requested before the bump are dropped.
 let authGeneration = 0;
+export const connectionError = "Can't reach DeckThemes. Check your connection and try again.";
+export let pendingLogin: Promise<void> | undefined;
 
 export function setStateClass(s: CssLoaderState): void {
   globalState = s;
@@ -19,55 +22,59 @@ export function logOut(): void {
   setGlobalState("apiTokenExpireDate", undefined);
   setGlobalState("apiMeData", undefined);
   authGeneration++;
+  pendingLogin = undefined;
   // An empty list makes the Starred and Submissions pages fetch again for the next account.
   setGlobalState("starredThemeList", { total: 0, items: [] });
   setGlobalState("submissionThemeList", { total: 0, items: [] });
   storeWrite("shortToken", "");
 }
 
-export async function logInWithShortToken(
-  shortTokenInterimValue?: string | undefined
-): Promise<void> {
+export function logInWithShortToken(shortTokenInterimValue?: string): Promise<void> {
+  if (pendingLogin) return pendingLogin;
   const { apiUrl, apiShortToken } = globalState!.getPublicState();
-  const shortTokenValue = shortTokenInterimValue ? shortTokenInterimValue : apiShortToken;
+  const shortTokenValue = shortTokenInterimValue || apiShortToken;
+  if (shortTokenValue.length !== 12) {
+    toast("Invalid Token", "Token must be 12 characters long.");
+    return Promise.resolve();
+  }
+
   const setGlobalState = globalState!.setGlobalState.bind(globalState);
   const generation = authGeneration;
-  if (shortTokenValue.length === 12) {
-    return fetchNoCors(`${apiUrl}/auth/authenticate_token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: shortTokenValue }),
+  pendingLogin = fetchNoCors(`${apiUrl}/auth/authenticate_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: shortTokenValue }),
+  })
+    .then((res) => res.json())
+    .then(async (data) => {
+      if (generation !== authGeneration) return;
+      if (!data) throw new Error("No json returned!");
+      if (!data.token) {
+        toast("Error Authenticating", JSON.stringify(data));
+        return;
+      }
+      storeWrite("shortToken", shortTokenValue);
+      setGlobalState("apiShortToken", shortTokenValue);
+      setGlobalState("apiFullToken", data.token);
+      setGlobalState("apiTokenExpireDate", Date.now() + 1000 * 60 * 10);
+      const meData = await genericGET("/auth/me", true, data.token);
+      if (generation !== authGeneration) return;
+      if (!meData?.username) {
+        toast("Login Failed", connectionError);
+        return;
+      }
+      setGlobalState("apiMeData", meData);
+      toast("Logged In!", `Logged in as ${meData.username}`);
     })
-      .then((res) => res.json())
-      .then((json) => {
-        if (json) {
-          return json;
-        }
-        throw new Error(`No json returned!`);
-      })
-      .then((data) => {
-        if (generation !== authGeneration) return;
-        if (data && data?.token) {
-          storeWrite("shortToken", shortTokenValue);
-          setGlobalState("apiShortToken", shortTokenValue);
-          setGlobalState("apiFullToken", data.token);
-          setGlobalState("apiTokenExpireDate", new Date().valueOf() + 1000 * 60 * 10);
-          genericGET(`/auth/me`, true, data.token).then((meData) => {
-            if (meData?.username && generation === authGeneration) {
-              setGlobalState("apiMeData", meData);
-              toast("Logged In!", `Logged in as ${meData.username}`);
-            }
-          });
-        } else {
-          toast("Error Authenticating", JSON.stringify(data));
-        }
-      })
-      .catch((err) => {
-        console.error(`Error authenticating from short token.`, err);
-      });
-  } else {
-    toast("Invalid Token", "Token must be 12 characters long.");
-  }
+    .catch((err) => {
+      if (generation !== authGeneration) return;
+      console.error("Error authenticating from short token.", err);
+      toast("Login Failed", connectionError);
+    })
+    .finally(() => {
+      if (generation === authGeneration) pendingLogin = undefined;
+    });
+  return pendingLogin;
 }
 
 // This returns the token that is intended to be used in whatever call
@@ -168,40 +175,42 @@ export async function genericGET(
   }
 }
 
-export function getThemes(
+export async function fetchThemePage(
+  searchOpts: ThemeQueryRequest,
+  apiPath: string,
+  requiresAuth: boolean
+): Promise<ThemeQueryResponse | undefined | null> {
+  const { filters } = searchOpts;
+  const prefix = filters.includes("Desktop")
+    ? "-Preset"
+    : filters === "Preset"
+    ? "BPM-CSS"
+    : "BPM-CSS.-Preset";
+  const query = filters === "All"
+    ? generateParamStr({ ...searchOpts, filters: "" }, prefix)
+    : generateParamStr(searchOpts, `${prefix}.`);
+
+  const generation = authGeneration;
+  const data = await genericGET(`${apiPath}${query}`, requiresAuth);
+  // A dropped account reply is not a network failure.
+  if (requiresAuth && generation !== authGeneration) return null;
+  return data;
+}
+
+export async function getThemes(
   searchOpts: ThemeQueryRequest,
   apiPath: string,
   globalStateVarName: string,
   setSnapIndex: (i: number) => void,
   requiresAuth: boolean = false
-) {
-  const setGlobalState = globalState!.setGlobalState.bind(globalState);
-  // TODO: Refactor, this works now, just jank
-  const prependString =
-    // If the user searches for desktop themes, show desktop themes, otherwise only show BPM themes
-    (searchOpts.filters.includes("Desktop")
-      ? "-Preset"
-      : // If the user searches for presets, show presets, otherwise exclude them
-      searchOpts.filters === "Preset"
-      ? "BPM-CSS"
-      : "BPM-CSS.-Preset") +
-    // If there are other filters after the prepend, add a ".", otherwise don't
-    (searchOpts.filters !== "All" ? "." : "");
-
-  const queryStr = generateParamStr(
-    searchOpts.filters !== "All" ? searchOpts : { ...searchOpts, filters: "" },
-    prependString
-  );
-  const generation = authGeneration;
-  genericGET(`${apiPath}${queryStr}`, requiresAuth).then((data) => {
-    if (requiresAuth && generation !== authGeneration) return;
-    if (data.total > 0) {
-      setGlobalState(globalStateVarName, data);
-    } else {
-      setGlobalState(globalStateVarName, { total: 0, items: [] });
-    }
-    setSnapIndex(-1);
-  });
+): Promise<Exclude<LoadStatus, "loading"> | undefined> {
+  const data = await fetchThemePage(searchOpts, apiPath, requiresAuth);
+  if (data === null) return;
+  if (!data) return "error";
+  const empty = !data.total || !data.items?.length;
+  globalState!.setGlobalState(globalStateVarName, empty ? { total: 0, items: [] } : data);
+  setSnapIndex(-1);
+  return empty ? "empty" : "ok";
 }
 
 export function toggleStar(themeId: string, isStarred: boolean, authToken: string) {

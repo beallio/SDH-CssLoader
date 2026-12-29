@@ -9,6 +9,7 @@ const ALLOWED: &[&str] = &[
     "get_themes",
     "reset",
     "enable_server",
+    "disable_server",
     "get_server_state",
     "get_watch_state",
     "get_backend_version",
@@ -27,21 +28,18 @@ const ALLOWED: &[&str] = &[
     "generate_preset_theme_from_theme_names",
 ];
 
-pub fn start(backend: Weak<Backend>) {
+pub fn start(
+    backend: Weak<Backend>,
+    listener: tokio::net::TcpListener,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let app = Router::new()
             .route("/req", post(handle))
             .with_state(backend);
-        match tokio::net::TcpListener::bind("127.0.0.1:35821").await {
-            Ok(listener) => {
-                log::info!("Started CSS_Loader server on port 35821");
-                if let Err(error) = axum::serve(listener, app).await {
-                    log::error!("CSS_Loader server failed: {error}");
-                }
-            }
-            Err(error) => log::error!("CSS_Loader server failed to bind: {error}"),
+        if let Err(error) = axum::serve(listener, app).await {
+            log::error!("CSS_Loader server failed: {error}");
         }
-    });
+    })
 }
 
 async fn handle(

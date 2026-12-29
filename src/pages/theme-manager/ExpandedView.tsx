@@ -6,8 +6,7 @@ import {
   ScrollPanelGroup,
 } from "@decky/ui";
 import { useEffect, useRef, useState, VFC } from "react";
-import { ImCog, ImSpinner5 } from "react-icons/im";
-import { BsStar, BsStarFill } from "react-icons/bs";
+import { ImCog } from "react-icons/im";
 
 import * as python from "../../python";
 import { genericGET, refreshToken, toggleStar as apiToggleStar, installTheme } from "../../api";
@@ -18,6 +17,7 @@ import { FullCSSThemeInfo, PartialCSSThemeInfo } from "../../apiTypes";
 import { ThemeSettingsModalRoot } from "../../components/Modals/ThemeSettingsModal";
 import { AuthorViewModalRoot } from "../../components/Modals/AuthorViewModal";
 import { ExpandedViewStyles } from "../../components/Styles";
+import { StatusMessage } from "../../components/StatusMessage";
 import { shortenNumber } from "../../logic/numbers";
 import { FaRegStar, FaStar } from "react-icons/fa";
 
@@ -39,10 +39,9 @@ export const ExpandedViewPage: VFC = () => {
   async function getStarredStatus() {
     if (fullThemeData) {
       genericGET(`/users/me/stars/${fullThemeData.id}`, true).then((data) => {
-        if (data.starred) {
-          setStarred(data.starred);
-        }
-        if (data.starred && fullThemeData?.starCount === 0) {
+        if (!data?.starred) return;
+        setStarred(true);
+        if (fullThemeData.starCount === 0) {
           setFullData({
             ...fullThemeData,
             starCount: 1,
@@ -53,25 +52,24 @@ export const ExpandedViewPage: VFC = () => {
   }
 
   async function toggleStar() {
+    if (!fullThemeData) return;
     if (apiFullToken) {
       setBlurStar(true);
-      const newToken = await refreshToken();
-      if (fullThemeData && newToken) {
-        apiToggleStar(fullThemeData.id, isStarred, newToken).then((bool) => {
-          if (bool) {
-            setFullData({
-              ...fullThemeData,
-              starCount: isStarred
-                ? fullThemeData.starCount === 0
-                  ? // This stops it from going below 0
-                    fullThemeData.starCount
-                  : fullThemeData.starCount - 1
-                : fullThemeData.starCount + 1,
-            });
-            setStarred((cur) => !cur);
-            setBlurStar(false);
-          }
+      try {
+        const newToken = await refreshToken();
+        if (!newToken || !(await apiToggleStar(fullThemeData.id, isStarred, newToken))) {
+          python.toast("Star Failed", "Can't reach DeckThemes. Try again later.");
+          return;
+        }
+        setFullData({
+          ...fullThemeData,
+          starCount: isStarred
+            ? Math.max(0, fullThemeData.starCount - 1)
+            : fullThemeData.starCount + 1,
         });
+        setStarred((cur) => !cur);
+      } finally {
+        setBlurStar(false);
       }
     } else {
       python.toast("Not Logged In!", "You can only star themes if logged in.");
@@ -120,16 +118,22 @@ export const ExpandedViewPage: VFC = () => {
     }
   });
 
+  const themeId = currentExpandedTheme?.id;
+  const [focusedImage, setFocusedImage] = useState<number>(0);
+
+  async function fetchThemeData() {
+    if (!themeId) return;
+    setLoaded(false);
+    setFocusedImage(0);
+    setStarred(false);
+    const data = await genericGET(`/themes/${themeId}`);
+    setFullData(data);
+    setLoaded(true);
+  }
+
   useEffect(() => {
-    if (currentExpandedTheme?.id) {
-      setLoaded(false);
-      setFocusedImage(0);
-      genericGET(`/themes/${currentExpandedTheme.id}`).then((data) => {
-        setFullData(data);
-        setLoaded(true);
-      });
-    }
-  }, [currentExpandedTheme]);
+    fetchThemeData();
+  }, [themeId]);
 
   useEffect(() => {
     if (apiFullToken && fullThemeData) {
@@ -137,42 +141,7 @@ export const ExpandedViewPage: VFC = () => {
     }
   }, [apiFullToken, fullThemeData]);
 
-  const [focusedImage, setFocusedImage] = useState<number>(0);
-
-  if (!loaded) {
-    return (
-      <>
-        <style>
-          {`
-            @keyframes spin {
-              to {
-                transform: rotate(360deg);
-              }
-            }
-            .spinny {
-              animation: spin 1s linear infinite;
-            }
-          `}
-        </style>
-        <div
-          style={{
-            marginTop: "40px",
-            display: "flex",
-            gap: "1em",
-            alignItems: "center",
-            justifyContent: "center",
-            flex: "1",
-          }}
-        >
-          <ImSpinner5 className="spinny" size={48} />
-          <span style={{ fontWeight: "bold", fontSize: "2.5em" }}>Loading</span>
-        </div>
-      </>
-    );
-  }
-
-  // if theres no theme in the detailed view
-  if (fullThemeData) {
+  if (themeId && loaded && fullThemeData) {
     const imageAreaWidth = 556;
     const imageAreaPadding = 16;
     const gapBetweenCarouselAndImage = 8;
@@ -404,20 +373,35 @@ export const ExpandedViewPage: VFC = () => {
     );
   }
   return (
-    <>
-      <div
-        style={{
-          marginTop: "40px",
-          display: "flex",
-          gap: "1em",
-          alignItems: "center",
-          justifyContent: "center",
-          flex: "1",
-          background: "#0e141b",
-        }}
-      >
-        <span>Error fetching selected theme, please go back and retry.</span>
-      </div>
-    </>
+    <Focusable
+      style={{
+        marginTop: "40px",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        flex: "1",
+      }}
+      onCancelActionDescription="Back"
+      onCancelButton={() => Navigation.NavigateBack()}
+    >
+      {themeId && !loaded ? (
+        <StatusMessage status="loading" />
+      ) : (
+        <>
+          <StatusMessage
+            status="error"
+            message={themeId ? "Couldn't load this theme." : "No theme selected."}
+            onRetry={themeId ? fetchThemeData : undefined}
+          />
+          <DialogButton
+            style={{ width: "fit-content", minWidth: "10em" }}
+            onClick={() => Navigation.NavigateBack()}
+          >
+            Back
+          </DialogButton>
+        </>
+      )}
+    </Focusable>
   );
 };

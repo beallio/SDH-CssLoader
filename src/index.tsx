@@ -19,22 +19,17 @@ import { disableUnminifyMode } from "./deckyPatches/UnminifyMode";
 function Content() {
   const { localThemeList, setGlobalState } = useCssLoaderState();
 
-  const [dummyFuncResult, setDummyResult] = useState<boolean>(false);
+  const [backendStatus, setBackendStatus] = useState<"loading" | "ok" | "error">("loading");
 
-  function dummyFuncTest() {
-    dummyFunction().then((res) => {
-      if (res.success) {
-        setDummyResult(res.result);
-        return;
-      }
-      setDummyResult(false);
-    });
+  async function checkBackend() {
+    const res = await dummyFunction();
+    setBackendStatus(res.success && res.result ? "ok" : "error");
   }
 
-  function reload() {
-    reloadBackend();
-    dummyFuncTest();
-    bulkThemeUpdateCheck().then((data) => setGlobalState("updateStatuses", data));
+  async function reload() {
+    checkBackend();
+    await reloadBackend();
+    setGlobalState("updateStatuses", await bulkThemeUpdateCheck());
   }
 
   useEffect(() => {
@@ -45,7 +40,7 @@ function Content() {
   }, [localThemeList]);
 
   useEffect(() => {
-    dummyFuncTest();
+    checkBackend();
     getInstalledThemes();
   }, []);
 
@@ -53,7 +48,9 @@ function Content() {
     <>
       <MOTDDisplay />
       <PanelSection title="Themes">
-        {dummyFuncResult ? (
+        {backendStatus === "loading" ? (
+          <PanelSectionRow>Loading…</PanelSectionRow>
+        ) : backendStatus === "ok" ? (
           <>
             <style>
               {`

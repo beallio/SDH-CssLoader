@@ -75,7 +75,12 @@ export const PatchComponent: VFC<{
           </PanelSectionRow>
         );
       case "color-picker":
-        const colorObj = Color(data.value).hsl();
+        let colorObj;
+        try {
+          colorObj = Color(data.value).hsl();
+        } catch {
+          colorObj = Color("#ffffff").hsl();
+        }
         const curColorHSLArray = colorObj.array();
 
         return (

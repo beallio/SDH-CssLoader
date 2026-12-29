@@ -1,15 +1,25 @@
-import { DialogButton, Focusable, TextField, ToggleField } from "@decky/ui";
-import { SiWebauthn } from "react-icons/si";
-import { useEffect, useMemo, useState, VFC } from "react";
-import { logInWithShortToken, logOut } from "../../api";
+import { DialogButton, Focusable, TextField } from "@decky/ui";
+import { useEffect, useState, VFC } from "react";
+import { connectionError, logInWithShortToken, logOut, pendingLogin } from "../../api";
+import { StatusMessage } from "../../components/StatusMessage";
 import { useCssLoaderState } from "../../state";
-import { storeWrite } from "../../python";
-import { disableNavPatch, enableNavPatch } from "../../deckyPatches/NavPatch";
 import { FaArrowRightToBracket } from "react-icons/fa6";
 
 export const LogInPage: VFC = () => {
   const { apiShortToken, apiFullToken, apiMeData } = useCssLoaderState();
   const [shortTokenInterimValue, setShortTokenIntValue] = useState<string>(apiShortToken);
+  // The store may have started a login with the saved key before this tab opened.
+  const [request, setRequest] = useState(pendingLogin);
+  useEffect(() => {
+    if (!request) return;
+    let active = true;
+    request.then(() => {
+      if (active) setRequest(undefined);
+    });
+    return () => {
+      active = false;
+    };
+  }, [request]);
 
   return (
     // The outermost div is to push the content down into the visible area
@@ -31,7 +41,11 @@ export const LogInPage: VFC = () => {
                     <span>Logged In As {apiMeData.username}</span>
                   </>
                 ) : (
-                  <span>Loading...</span>
+                  <StatusMessage
+                    status={request ? "loading" : "error"}
+                    message={request ? undefined : connectionError}
+                    onRetry={() => setRequest(logInWithShortToken())}
+                  />
                 )}
               </div>
               <DialogButton
@@ -44,12 +58,17 @@ export const LogInPage: VFC = () => {
                   justifyContent: "center",
                   gap: "0.5em",
                 }}
-                onClick={logOut}
+                onClick={() => {
+                  setRequest(undefined);
+                  logOut();
+                }}
               >
                 <span>Unlink My Deck</span>
               </DialogButton>
             </Focusable>
           </>
+        ) : request ? (
+          <StatusMessage status="loading" />
         ) : (
           <>
             <Focusable style={{ display: "flex", alignItems: "center", width: "100%" }}>
@@ -64,9 +83,7 @@ export const LogInPage: VFC = () => {
               </div>
               <DialogButton
                 disabled={shortTokenInterimValue.length !== 12}
-                onClick={() => {
-                  logInWithShortToken(shortTokenInterimValue);
-                }}
+                onClick={() => setRequest(logInWithShortToken(shortTokenInterimValue))}
                 style={{
                   maxWidth: "30%",
                   height: "50%",
