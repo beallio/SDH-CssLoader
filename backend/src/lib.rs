@@ -14,7 +14,6 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     io::Write,
-    net::{SocketAddr, TcpStream as StdTcpStream},
     path::{Path, PathBuf},
     sync::{Arc, OnceLock, Weak},
     time::{Duration, Instant, SystemTime},
@@ -1709,21 +1708,10 @@ async fn fetch_class_mappings(backend: &Backend, force: bool) -> bool {
     if !mapping_refresh_due(last_fetch, SystemTime::now()) {
         return false;
     }
-    match tokio::task::spawn_blocking(|| {
-        StdTcpStream::connect_timeout(
-            &SocketAddr::from(([8, 8, 8, 8], 53)),
-            Duration::from_secs(3),
-        )
-    })
-    .await
-    {
-        Ok(Ok(_)) => (),
-        _ => {
-            log::info!("No internet connection. Not fetching css translations");
-            return false;
-        }
-    }
+    // The short connect timeout fails fast offline; the old 8.8.8.8:53 probe failed on networks
+    // that block outside DNS even when HTTPS works.
     let client = match reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(30))
         .build()
     {

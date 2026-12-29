@@ -197,6 +197,10 @@ export default definePlugin(() => {
       if (updateCheckTimeout) clearTimeout(updateCheckTimeout);
       disableUnminifyMode();
       disableNavPatch();
+      // Without this, a reinstalled plugin keeps rendering these pages from the old build.
+      routerHook.removeRoute("/cssloader/theme-manager");
+      routerHook.removeRoute("/cssloader/settings");
+      routerHook.removeRoute("/cssloader/expanded-view");
     },
   };
 });
