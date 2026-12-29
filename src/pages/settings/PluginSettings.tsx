@@ -64,10 +64,21 @@ export function PluginSettings() {
   }
 
   async function setServer(enabled: boolean) {
-    if (enabled) await enableServer();
-    else await disableServer();
-    await booleanStoreWrite("server", enabled);
-    await fetchServerState();
+    // Match the toggle's own state first; setting the same value again would not reset it on failure.
+    setServerOn(enabled);
+    const res = await (enabled ? enableServer() : disableServer());
+    // Save what actually happened, so a failed start (e.g. port in use) is not retried at startup.
+    const running = await getServerState();
+    await booleanStoreWrite("server", running);
+    setServerOn(running);
+    if (running !== enabled) {
+      const { result } = res;
+      const detail =
+        typeof result === "object" && result !== null && "message" in result
+          ? String(result.message)
+          : String(result);
+      toast(`Could not ${enabled ? "start" : "stop"} the standalone backend`, detail);
+    }
   }
 
   async function setBetaTranslations(value: string) {
