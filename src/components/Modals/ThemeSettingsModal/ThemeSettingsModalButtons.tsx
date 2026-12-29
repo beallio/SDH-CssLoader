@@ -20,8 +20,7 @@ export function ThemeSettingsModalButtons({
   themeData: Theme;
   closeModal: () => void;
 }) {
-  const { unpinnedThemes, apiShortToken, apiFullToken, updateStatuses, setGlobalState } =
-    useCssLoaderState();
+  const { unpinnedThemes, apiShortToken, apiFullToken, updateStatuses } = useCssLoaderState();
   const isPinned = !unpinnedThemes.includes(themeData.id);
   const [starFetchLoaded, setStarFetchLoaded] = useState<boolean>(false);
   const [isStarred, setStarred] = useState<boolean>(false);
@@ -34,7 +33,7 @@ export function ThemeSettingsModalButtons({
     if (themeArrPlace) {
       setUpdateStatus(themeArrPlace[1]);
     }
-  }, [themeData]);
+  }, [themeData, updateStatuses]);
 
   async function toggleStar() {
     if (apiFullToken) {
@@ -78,16 +77,7 @@ export function ThemeSettingsModalButtons({
           <DialogButton
             disabled={blurButtons}
             className="CSSLoader_ThemeSettingsModalHeader_DialogButton CSSLoader_ThemeSettingsModal_UpdateButton"
-            onClick={async () => {
-              await installTheme(themeData.id);
-              // This just updates the updateStatuses arr to know that this theme now is up to date, no need to re-fetch the API to know that
-              setGlobalState(
-                "updateStatuses",
-                updateStatuses.map((e) =>
-                  e[0] === themeData.id ? [themeData.id, "installed", false] : e
-                )
-              );
-            }}
+            onClick={() => installTheme(themeData.id)}
           >
             <FaDownload className="CSSLoader_ThemeSettingsModal_IconTranslate" />
             <span className="CSSLoader_ThemeSettingsModal_UpdateText">Update</span>

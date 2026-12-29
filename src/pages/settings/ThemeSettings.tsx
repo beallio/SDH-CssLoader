@@ -10,8 +10,7 @@ import { DeleteMenu } from "../../components/ThemeSettings/DeleteMenu";
 import { UpdateAllThemesButton } from "../../components/ThemeSettings/UpdateAllThemesButton";
 
 export function ThemeSettings() {
-  const { localThemeList, unpinnedThemes, themeErrors, setGlobalState, updateStatuses } =
-    useCssLoaderState();
+  const { localThemeList, unpinnedThemes, themeErrors } = useCssLoaderState();
 
   const [isInstalling, setInstalling] = useState(false);
   const [mode, setMode] = useState<"view" | "delete">("view");
@@ -33,19 +32,13 @@ export function ThemeSettings() {
         }
         return Number(bPinned) - Number(aPinned);
       });
-  }, [localThemeList.length]);
+  }, [localThemeList, unpinnedThemes]);
 
   async function handleUpdate(e: Theme) {
     setInstalling(true);
     const unpinned = unpinnedThemes.includes(e.id);
-    await installTheme(e.id);
-    // This just updates the updateStatuses arr to know that this theme now is up to date, no need to re-fetch the API to know that
-    setGlobalState(
-      "updateStatuses",
-      updateStatuses.map((f) => (f[0] === e.id ? [e.id, "installed", false] : e))
-    );
     // Remove duplicate theme from unpinned list.
-    if (unpinned) python.pinTheme(e.id);
+    if ((await installTheme(e.id)) && unpinned) python.pinTheme(e.id);
     setInstalling(false);
   }
 

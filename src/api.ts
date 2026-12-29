@@ -2,9 +2,11 @@ import { fetchNoCors } from "@decky/api";
 import { CssLoaderState } from "./state";
 import { toast, storeWrite, downloadThemeFromUrl, reloadBackend } from "./python";
 import { ThemeQueryRequest } from "./apiTypes";
-import { generateParamStr } from "./logic";
+import { generateParamStr, markInstalled } from "./logic";
 
 var globalState: CssLoaderState | undefined = undefined;
+// Logout bumps this; account replies requested before the bump are dropped.
+let authGeneration = 0;
 
 export function setStateClass(s: CssLoaderState): void {
   globalState = s;
@@ -16,6 +18,10 @@ export function logOut(): void {
   setGlobalState("apiFullToken", "");
   setGlobalState("apiTokenExpireDate", undefined);
   setGlobalState("apiMeData", undefined);
+  authGeneration++;
+  // An empty list makes the Starred and Submissions pages fetch again for the next account.
+  setGlobalState("starredThemeList", { total: 0, items: [] });
+  setGlobalState("submissionThemeList", { total: 0, items: [] });
   storeWrite("shortToken", "");
 }
 
@@ -25,6 +31,7 @@ export async function logInWithShortToken(
   const { apiUrl, apiShortToken } = globalState!.getPublicState();
   const shortTokenValue = shortTokenInterimValue ? shortTokenInterimValue : apiShortToken;
   const setGlobalState = globalState!.setGlobalState.bind(globalState);
+  const generation = authGeneration;
   if (shortTokenValue.length === 12) {
     return fetchNoCors(`${apiUrl}/auth/authenticate_token`, {
       method: "POST",
@@ -39,13 +46,14 @@ export async function logInWithShortToken(
         throw new Error(`No json returned!`);
       })
       .then((data) => {
+        if (generation !== authGeneration) return;
         if (data && data?.token) {
           storeWrite("shortToken", shortTokenValue);
           setGlobalState("apiShortToken", shortTokenValue);
           setGlobalState("apiFullToken", data.token);
           setGlobalState("apiTokenExpireDate", new Date().valueOf() + 1000 * 60 * 10);
           genericGET(`/auth/me`, true, data.token).then((meData) => {
-            if (meData?.username) {
+            if (meData?.username && generation === authGeneration) {
               setGlobalState("apiMeData", meData);
               toast("Logged In!", `Logged in as ${meData.username}`);
             }
@@ -76,6 +84,7 @@ export function refreshToken(onError: () => void = () => {}): Promise<string | u
   if (new Date().valueOf() < apiTokenExpireDate) {
     return Promise.resolve(apiFullToken);
   }
+  const generation = authGeneration;
   return fetchNoCors(`${apiUrl}/auth/refresh_token`, {
     method: "POST",
     headers: {
@@ -95,6 +104,7 @@ export function refreshToken(onError: () => void = () => {}): Promise<string | u
       throw new Error(`No token returned!`);
     })
     .then((token) => {
+      if (generation !== authGeneration) return undefined;
       setGlobalState("apiFullToken", token);
       setGlobalState("apiTokenExpireDate", new Date().valueOf() + 1000 * 10 * 60);
       return token;
@@ -182,7 +192,9 @@ export function getThemes(
     searchOpts.filters !== "All" ? searchOpts : { ...searchOpts, filters: "" },
     prependString
   );
+  const generation = authGeneration;
   genericGET(`${apiPath}${queryStr}`, requiresAuth).then((data) => {
+    if (requiresAuth && generation !== authGeneration) return;
     if (data.total > 0) {
       setGlobalState(globalStateVarName, data);
     } else {
@@ -211,11 +223,30 @@ export function toggleStar(themeId: string, isStarred: boolean, authToken: strin
     });
 }
 
-export async function installTheme(themeId: string) {
+/** Returns whether the theme installed. On success it also clears the theme's update marker. */
+export async function installTheme(themeId: string): Promise<boolean> {
   const setGlobalState = globalState!.setGlobalState.bind(globalState);
   setGlobalState("isInstalling", true);
-  await downloadThemeFromUrl(themeId);
-  await reloadBackend();
-  setGlobalState("isInstalling", false);
-  return;
+  try {
+    const res = await downloadThemeFromUrl(themeId);
+    // Most download errors come back inside a successful call as {success: false, message}.
+    const error = !res.success
+      ? res.result
+      : res.result?.success === false
+      ? res.result.message
+      : undefined;
+    if (error !== undefined) {
+      toast("Install Failed", String(error));
+      return false;
+    }
+    await reloadBackend();
+    // Read the current statuses, not a render snapshot: Update All installs several themes in a row.
+    setGlobalState(
+      "updateStatuses",
+      markInstalled(globalState!.getPublicState().updateStatuses, themeId)
+    );
+    return true;
+  } finally {
+    setGlobalState("isInstalling", false);
+  }
 }

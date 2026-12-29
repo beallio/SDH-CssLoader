@@ -14,7 +14,7 @@ export function UpdateAllThemesButton({
     const themesToBeUpdated = updateStatuses.filter((e) => e[1] === "outdated");
     for (let i = 0; i < themesToBeUpdated.length; i++) {
       const entry = localThemeList.find((f) => f.id === themesToBeUpdated[i][0]);
-      if (!entry) break;
+      if (!entry) continue;
       await handleUpdate(entry);
     }
   }

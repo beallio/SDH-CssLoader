@@ -37,6 +37,7 @@ export function DeleteMenu({
         ))}
         <DialogButton
           className="CSSLoader_DeleteThemes_DeleteButton"
+          disabled={choppingBlock.length === 0}
           onClick={() => {
             showModal(
               <DeleteConfirmationModalRoot

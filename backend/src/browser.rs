@@ -1761,15 +1761,12 @@ mod tests {
         assert!(!tab_gone(&live, None, listed));
     }
 
-    #[tokio::test]
-    async fn initializes_popup_whose_document_url_differs_from_target_url() {
-        let _serial = connection_test_lock().await;
+    async fn connect_steam_popup(browser: &Arc<Browser>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
         tokio::spawn(fake_steam_popup_cdp(listener));
         let (stream, _) = connect_async(url).await.unwrap();
-        let browser = Browser::new();
-        let connection = Arc::clone(&browser);
+        let connection = Arc::clone(browser);
         tokio::spawn(async move { connection.connected(stream, Weak::new()).await });
 
         let initialized = timeout(Duration::from_secs(3), async {
@@ -1785,6 +1782,51 @@ mod tests {
         })
         .await;
         assert!(initialized.is_ok(), "the Steam popup was never initialized");
+    }
+
+    #[tokio::test]
+    async fn initializes_popup_whose_document_url_differs_from_target_url() {
+        let _serial = connection_test_lock().await;
+        connect_steam_popup(&Browser::new()).await;
+    }
+
+    #[tokio::test]
+    async fn deleting_an_enabled_theme_commits_removal_even_on_disk_error() {
+        use std::fs;
+
+        let _serial = connection_test_lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("themes");
+        let css = r#"i::before { content: "\f101"; } /* ` */"#;
+        for name in ["success", "failure"] {
+            fs::create_dir_all(root.join(name)).unwrap();
+            fs::write(root.join(name).join("theme.css"), css).unwrap();
+        }
+        let backend = Backend::open_for_tests(root.clone(), "test").await.unwrap();
+        connect_steam_popup(&backend.browser).await;
+
+        for name in ["success", "failure"] {
+            assert_eq!(
+                backend.set_theme_state(name, true, false, false).await["success"],
+                true
+            );
+            {
+                let tabs = backend.browser.tabs.lock().await;
+                assert_eq!(tabs["popup"].applied_styles.values().next().unwrap(), css);
+            }
+            if name == "failure" {
+                // A file in place of the theme directory fails deletion even as root.
+                fs::remove_dir_all(root.join(name)).unwrap();
+                fs::write(root.join(name), "").unwrap();
+            }
+            assert_eq!(
+                backend.delete_theme(name).await["success"],
+                name == "success"
+            );
+            let tabs = backend.browser.tabs.lock().await;
+            assert!(tabs["popup"].applied_styles.is_empty());
+            assert!(tabs["popup"].pending_remove.is_empty());
+        }
     }
 
     /// An unanswered attach command used to block the event loop for the full command timeout. It

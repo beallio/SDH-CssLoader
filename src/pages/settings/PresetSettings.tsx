@@ -5,28 +5,15 @@ import { useState } from "react";
 import { PresetSelectionDropdown } from "../../components";
 import { FullscreenProfileEntry } from "../../components/ThemeSettings/FullscreenProfileEntry";
 import { installTheme } from "../../api";
-import * as python from "../../python";
 
 export function PresetSettings() {
-  const { localThemeList, setGlobalState, updateStatuses } = useCssLoaderState();
+  const { localThemeList } = useCssLoaderState();
 
   const [isInstalling, setInstalling] = useState(false);
 
   async function handleUpdate(e: Theme) {
     setInstalling(true);
     await installTheme(e.id);
-    // This just updates the updateStatuses arr to know that this theme now is up to date, no need to re-fetch the API to know that
-    setGlobalState(
-      "updateStatuses",
-      updateStatuses.map((f) => (f[0] === e.id ? [e.id, "installed", false] : e))
-    );
-    setInstalling(false);
-  }
-
-  async function handleUninstall(listEntry: Theme) {
-    setInstalling(true);
-    await python.deleteTheme(listEntry.name);
-    await python.reloadBackend();
     setInstalling(false);
   }
 
@@ -42,7 +29,7 @@ export function PresetSettings() {
             .map((e) => (
               <FullscreenProfileEntry
                 data={e}
-                {...{ handleUninstall, isInstalling, handleUpdate }}
+                {...{ isInstalling, handleUpdate }}
               />
             ))}
         </Focusable>

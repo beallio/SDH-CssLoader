@@ -1,18 +1,16 @@
-import { DialogButton, Focusable, PanelSectionRow } from "@decky/ui";
+import { DialogButton, Focusable, PanelSectionRow, showModal } from "@decky/ui";
 import { Flags, LocalThemeStatus, Theme } from "../../ThemeTypes";
 import { useCssLoaderState } from "../../state";
 import { AiOutlineDownload } from "react-icons/ai";
 import { FaTrash } from "react-icons/fa";
-import { installTheme } from "../../api";
+import { DeleteConfirmationModalRoot } from "../Modals/DeleteConfirmationModal";
 
 export function FullscreenProfileEntry({
   data: e,
-  handleUninstall,
   isInstalling,
   handleUpdate,
 }: {
   data: Theme;
-  handleUninstall: (e: Theme) => void;
   handleUpdate: (e: Theme) => void;
   isInstalling: boolean;
 }) {
@@ -74,7 +72,7 @@ export function FullscreenProfileEntry({
               maxWidth: "calc(50% - 8px)",
               marginLeft: "auto",
             }}
-            onClick={() => handleUninstall(e)}
+            onClick={() => showModal(<DeleteConfirmationModalRoot themesToBeDeleted={[e.name]} />)}
             disabled={isInstalling}
           >
             <FaTrash />
