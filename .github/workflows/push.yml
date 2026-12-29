@@ -97,6 +97,16 @@ jobs:
         name: backend
         path: bin
 
+    - name: Set pull request version
+      if: github.event_name == 'pull_request'
+      env:
+        PR: ${{ github.event.pull_request.number }}
+        SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        version="$(jq -r .version package.json)-dev.pr${PR}.g${SHA::7}"
+        jq --arg version "$version" '.version = $version' package.json > package.json.new
+        mv package.json.new package.json
+
     - name: Package Release
       run: |
         version=$(node -p "require('./package.json').version")
@@ -111,12 +121,23 @@ jobs:
         cd upload
         # The source map is about 13 MB and is only useful for debugging.
         zip -qr "../SDH-CssLoader-$version.zip" SDH-CssLoader -x '*.map'
+        if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+          cp "../SDH-CssLoader-$version.zip" ../SDH-CssLoader.zip
+        fi
 
     - name: Upload package artifact
       uses: actions/upload-artifact@v7.0.2
       with:
         name: SDH-CSSLoader-Decky
         path: SDH-CssLoader-*.zip
+        if-no-files-found: error
+
+    - name: Upload PR testing artifact
+      if: github.event_name == 'pull_request'
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: sdh-cssloader-pr
+        path: SDH-CssLoader.zip
         if-no-files-found: error
 
   release:
