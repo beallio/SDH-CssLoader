@@ -94,6 +94,7 @@ export function ThemeSettings() {
               <Focusable style={{ display: "grid", gridTemplateColumns: "1fr", gridGap: "0.25em" }}>
                 {sortedList.map((e) => (
                   <FullscreenSingleThemeEntry
+                    key={e.id}
                     data={e}
                     showModalButtonPrompt
                     {...{ handleUpdate, handleUninstall, isInstalling }}
@@ -113,7 +114,7 @@ export function ThemeSettings() {
             style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gridGap: "1em" }}
           >
             {themeErrors.map((e) => {
-              return <ThemeErrorCard errorData={e} />;
+              return <ThemeErrorCard key={`${e[0]}-${e[1]}`} errorData={e} />;
             })}
           </Focusable>
         </PanelSection>

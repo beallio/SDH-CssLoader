@@ -167,19 +167,15 @@ export const ExpandedViewPage: VFC = () => {
             imageCarouselEntryWidth,
           }}
         />
-        <Focusable className="CSSLoader_top-offset CSSLoader_padding-horiz-1 CSSLoader_gap-1 CSSLoader_flex CSSLoader_bg-storeBg CSSLoader_justify-between">
+        <Focusable
+          className="CSSLoader_top-offset CSSLoader_padding-horiz-1 CSSLoader_gap-1 CSSLoader_flex CSSLoader_bg-storeBg CSSLoader_justify-between"
+          onCancelActionDescription="Back"
+          onCancelButton={() => Navigation.NavigateBack()}
+        >
           <ScrollPanelGroup
             // @ts-ignore
             focusable={false}
             className="CSSLoader_flex CSSLoader_blurry-valve-footer-offset"
-            // onCancelButton doesn't work here
-            onCancelActionDescription="Back"
-            onButtonDown={(evt: any) => {
-              if (!evt?.detail?.button) return;
-              if (evt.detail.button === 2) {
-                Navigation.NavigateBack();
-              }
-            }}
           >
             {/* Img + Info */}
             <Focusable className="CSSLoader_flex-col CSSLoader_theme-data-container">

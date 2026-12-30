@@ -2,7 +2,6 @@ import { fetchNoCors } from "@decky/api";
 import { CssLoaderState } from "./state";
 import { toast, storeWrite, downloadThemeFromUrl, reloadBackend } from "./python";
 import { ThemeQueryRequest, ThemeQueryResponse } from "./apiTypes";
-import type { LoadStatus } from "./components/StatusMessage";
 import { generateParamStr, markInstalled } from "./logic";
 
 var globalState: CssLoaderState | undefined = undefined;
@@ -195,22 +194,6 @@ export async function fetchThemePage(
   // A dropped account reply is not a network failure.
   if (requiresAuth && generation !== authGeneration) return null;
   return data;
-}
-
-export async function getThemes(
-  searchOpts: ThemeQueryRequest,
-  apiPath: string,
-  globalStateVarName: string,
-  setSnapIndex: (i: number) => void,
-  requiresAuth: boolean = false
-): Promise<Exclude<LoadStatus, "loading"> | undefined> {
-  const data = await fetchThemePage(searchOpts, apiPath, requiresAuth);
-  if (data === null) return;
-  if (!data) return "error";
-  const empty = !data.total || !data.items?.length;
-  globalState!.setGlobalState(globalStateVarName, empty ? { total: 0, items: [] } : data);
-  setSnapIndex(-1);
-  return empty ? "empty" : "ok";
 }
 
 export function toggleStar(themeId: string, isStarred: boolean, authToken: string) {

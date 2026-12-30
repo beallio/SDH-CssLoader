@@ -23,15 +23,18 @@ export function OptionalDepsModal({ themeData, closeModal, onConfirm }: Optional
         style={{
           marginBlockEnd: "10px",
           marginBlockStart: "0px",
-          overflowX: "hidden",
+          minWidth: 0,
+          maxWidth: "100%",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
           fontSize: "1.5em",
           whiteSpace: "nowrap",
         }}
       >
-        Enable dependencies for {themeData.name}?
+        Enable dependencies for {themeData.display_name}?
       </h1>
       <span style={{ marginBottom: "10px" }}>
-        {themeData.name} enables optional themes to enhance this theme. Disabling these may break
+        {themeData.display_name} enables optional themes to enhance this theme. Disabling these may break
         the theme, or make the theme look completely different. Specific optional themes can be
         configured and or enabled/disabled anytime via the Quick Access Menu.
       </span>

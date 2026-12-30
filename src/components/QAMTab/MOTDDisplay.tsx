@@ -64,20 +64,20 @@ export function MOTDDisplay() {
             position: "relative",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", paddingRight: "2em" }}>
             <span style={{ fontWeight: "bold" }}>{motd?.name}</span>
             <DialogButton
               style={{
-                width: "1em",
-                minWidth: "1em",
-                height: "1em",
+                width: "40px",
+                minWidth: "40px",
+                height: "40px",
                 padding: "0",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 position: "absolute",
-                top: ".75em",
-                right: ".75em",
+                top: "0",
+                right: "0",
               }}
               onClick={dismiss}
             >

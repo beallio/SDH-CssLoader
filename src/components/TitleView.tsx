@@ -46,21 +46,32 @@ export function TitleView({ onDocsClick }: { onDocsClick?: () => {} }) {
       <div style={{ marginRight: "auto" }}>CSS Loader</div>
       <DialogButton
         style={{
-          height: "28px",
+          height: "40px",
           width: "40px",
           minWidth: 0,
-          padding: "10px 12px",
+          padding: "0",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
           animation: localThemeList.length === 0 ? "onboarding 1s infinite ease-in-out" : "",
         }}
         onClick={onStoreClick}
       >
-        <FaDownload style={{ marginTop: "-4px", display: "block" }} />
+        <FaDownload style={{ display: "block" }} />
       </DialogButton>
       <DialogButton
-        style={{ height: "28px", width: "40px", minWidth: 0, padding: "10px 12px" }}
+        style={{
+          height: "40px",
+          width: "40px",
+          minWidth: 0,
+          padding: "0",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
         onClick={onSettingsClick}
       >
-        <BsGearFill style={{ marginTop: "-4px", display: "block" }} />
+        <BsGearFill style={{ display: "block" }} />
       </DialogButton>
     </Focusable>
   );

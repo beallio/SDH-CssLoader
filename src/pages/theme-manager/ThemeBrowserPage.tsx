@@ -10,7 +10,7 @@ import {
 } from "react";
 import isEqual from "lodash/isEqual";
 import * as python from "../../python";
-import { connectionError, getThemes, logInWithShortToken } from "../../api";
+import { connectionError, fetchThemePage, logInWithShortToken } from "../../api";
 import { ThemeQueryRequest, ThemeQueryResponse } from "../../apiTypes";
 import { useCssLoaderState } from "../../state";
 import { BrowserSearchFields, VariableSizeCard, LoadMoreButton } from "../../components";
@@ -80,22 +80,63 @@ export function ThemeBrowser({
   firstCardRef?: MutableRefObject<HTMLElement | undefined>;
   prevSearchOpts: ThemeQueryRequest;
 }) {
-  const { searchOpts, requiresAuth, prevSearchOptsVarName } = fields;
-  const { backendVersion, browserCardSize = 3, apiMeData } = useCssLoaderState();
+  const { searchOpts, requiresAuth = false, prevSearchOptsVarName } = fields;
+  const { backendVersion, browserCardSize = 3, apiMeData, setGlobalState } =
+    useCssLoaderState();
   const account = requiresAuth ? apiMeData : undefined;
   const [status, setStatus] = useState<LoadStatus>(themeArr.total ? "ok" : "loading");
 
+  const requestSeq = useRef(0);
+  const lastRequestOpts = useRef<ThemeQueryRequest>();
+  const latestOpts = useRef(searchOpts);
+  latestOpts.current = searchOpts;
+  const searchDebounce = useRef<ReturnType<typeof setTimeout>>();
+
+  function cancelDebounce() {
+    if (searchDebounce.current !== undefined) {
+      clearTimeout(searchDebounce.current);
+      searchDebounce.current = undefined;
+    }
+  }
+
   async function loadThemes() {
+    cancelDebounce();
+    const requestId = ++requestSeq.current;
+    const opts = searchOpts;
+    lastRequestOpts.current = opts;
     setStatus("loading");
-    const result = await getThemes(searchOpts, fetchPath, themeArrVarName, setSnapIndex, requiresAuth);
-    if (result) setStatus(result);
+    const data = await fetchThemePage(opts, fetchPath, requiresAuth);
+    // Drop replies that are not for the latest requested query.
+    if (requestId !== requestSeq.current || !isEqual(opts, latestOpts.current)) return;
+    if (data === null) return;
+    if (!data) {
+      setStatus("error");
+      return;
+    }
+    const empty = !data.total || !data.items?.length;
+    setGlobalState(themeArrVarName, empty ? { total: 0, items: [] } : data);
+    setSnapIndex(-1);
+    setStatus(empty ? "empty" : "ok");
   }
 
   useEffect(() => {
     if (!isEqual(prevSearchOpts, searchOpts) || themeArr.total === 0) {
-      loadThemes();
+      const last = lastRequestOpts.current;
+      const searchChanged =
+        last &&
+        last.search !== searchOpts.search &&
+        isEqual({ ...last, search: searchOpts.search }, searchOpts);
+      if (searchChanged) {
+        cancelDebounce();
+        requestSeq.current++;
+        searchDebounce.current = setTimeout(loadThemes, 400);
+      } else {
+        loadThemes();
+      }
     }
   }, [searchOpts, prevSearchOpts, account]);
+
+  useEffect(() => cancelDebounce, []);
 
   const endOfPageRef = useRef<HTMLElement>();
   const [indexToSnapTo, setSnapIndex] = useState<number>(-1);

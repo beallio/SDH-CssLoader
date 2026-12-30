@@ -5,7 +5,6 @@ import { Flags, LocalThemeStatus, Theme, UpdateStatus } from "../ThemeTypes";
 import { ThemePatch } from "./ThemePatch";
 import { RiArrowDownSFill, RiArrowUpSFill } from "react-icons/ri";
 import { useCssLoaderState } from "../state";
-import { useRerender } from "../hooks";
 // This has to be a direct import to avoid the circular dependency
 import { ThemeSettingsModalRoot } from "./Modals/ThemeSettingsModal";
 import { installTheme } from "../api";
@@ -19,8 +18,8 @@ export const ThemeToggle: VFC<{
 }> = ({ data, collapsible = false, showModalButtonPrompt = false, isFullscreen = false }) => {
   const { updateStatuses, isInstalling } = useCssLoaderState();
   const [collapsed, setCollapsed] = useState<boolean>(true);
-
-  const [render, rerender] = useRerender();
+  // ToggleField keeps its own checked state; remount it when the optional-deps prompt leaves the theme off.
+  const [toggleKey, setToggleKey] = useState(0);
 
   const isPreset = useMemo(() => {
     if (data.flags.includes(Flags.isPreset)) {
@@ -59,79 +58,82 @@ export const ThemeToggle: VFC<{
 
   return (
     <>
-      {render && (
-        <>
-          <PanelSectionRow>
-            <Focusable
-              style={{ width: "100%", padding: 0, margin: 0, position: "relative" }}
-              onOKActionDescription="Toggle Theme"
-              {...modalButtonProps}
-              {...updateButtonProps}
-            >
-              {updateStatus === "outdated" && (
-                <div
-                  className="CssLoader_ThemeBrowser_SingleItem_NotifBubble"
-                  style={{
-                    position: "absolute",
-                    top: "0",
-                    right: isFullscreen ? "-1.5em" : "-1em",
-                    // This creates the triangle effect
-                    background: "linear-gradient(45deg, transparent 49%, #fca904 50%)",
-                    // The focusRing has a z index of 10000, so this is just to be cheeky
-                    zIndex: "10001",
-                    width: "20px",
-                    height: "20px",
-                  }}
-                ></div>
-              )}
-              <ToggleField
-                disabled={isInstalling}
-                bottomSeparator={data.enabled && data?.patches?.length > 0 ? "none" : "standard"}
-                checked={data.enabled}
-                label={data.display_name}
-                description={
-                  isPreset
-                    ? `Preset`
-                    : `${updateStatus === "outdated" ? "Update Available" : data.version} | ${
-                        data.author
-                      }`
-                }
-                onChange={async (switchValue: boolean) => {
-                  toggleTheme(data, switchValue, rerender, setCollapsed);
-                }}
-              />
-            </Focusable>
-          </PanelSectionRow>
-          {data.enabled && data.patches.length > 0 && (
-            <>
-              {collapsible && (
-                <div className="CSSLoader_QAM_CollapseButton_Container">
-                  <PanelSectionRow>
-                    <ButtonItem
-                      layout="below"
-                      bottomSeparator={collapsed ? "standard" : "none"}
-                      onClick={() => setCollapsed(!collapsed)}
-                    >
-                      {collapsed ? (
-                        <RiArrowDownSFill
-                          style={{ transform: "translate(0, -13px)", fontSize: "1.5em" }}
-                        />
-                      ) : (
-                        <RiArrowUpSFill
-                          style={{ transform: "translate(0, -12px)", fontSize: "1.5em" }}
-                        />
-                      )}
-                    </ButtonItem>
-                  </PanelSectionRow>
-                </div>
-              )}
-              {!collapsible || !collapsed
-                ? data.patches.map((x, i, arr) => (
-                    <ThemePatch data={x} index={i} fullArr={arr} themeName={data.name} />
-                  ))
-                : null}
-            </>
+      <PanelSectionRow>
+        <Focusable
+          style={{ width: "100%", padding: 0, margin: 0, position: "relative" }}
+          onOKActionDescription="Toggle Theme"
+          {...modalButtonProps}
+          {...updateButtonProps}
+        >
+          {updateStatus === "outdated" && (
+            <div
+              className="CssLoader_ThemeBrowser_SingleItem_NotifBubble"
+              style={{
+                position: "absolute",
+                top: "0",
+                right: isFullscreen ? "-1.5em" : "-1em",
+                // This creates the triangle effect
+                background: "linear-gradient(45deg, transparent 49%, #fca904 50%)",
+                // The focusRing has a z index of 10000, so this is just to be cheeky
+                zIndex: "10001",
+                width: "20px",
+                height: "20px",
+              }}
+            ></div>
           )}
+          <ToggleField
+            key={toggleKey}
+            disabled={isInstalling}
+            bottomSeparator={data.enabled && data?.patches?.length > 0 ? "none" : "standard"}
+            checked={data.enabled}
+            label={data.display_name}
+            description={
+              isPreset
+                ? `Preset`
+                : `${updateStatus === "outdated" ? "Update Available" : data.version} | ${
+                    data.author
+                  }`
+            }
+            onChange={async (switchValue: boolean) => {
+              toggleTheme(data, switchValue, () => setToggleKey((k) => k + 1), setCollapsed);
+            }}
+          />
+        </Focusable>
+      </PanelSectionRow>
+      {data.enabled && data.patches.length > 0 && (
+        <>
+          {collapsible && (
+            <div className="CSSLoader_QAM_CollapseButton_Container">
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  bottomSeparator={collapsed ? "standard" : "none"}
+                  onClick={() => setCollapsed(!collapsed)}
+                >
+                  {collapsed ? (
+                    <RiArrowDownSFill
+                      style={{ transform: "translate(0, -13px)", fontSize: "1.5em" }}
+                    />
+                  ) : (
+                    <RiArrowUpSFill
+                      style={{ transform: "translate(0, -12px)", fontSize: "1.5em" }}
+                    />
+                  )}
+                </ButtonItem>
+              </PanelSectionRow>
+            </div>
+          )}
+          {!collapsible || !collapsed
+            ? data.patches.map((x, i, arr) => (
+                <ThemePatch
+                  key={x.name}
+                  data={x}
+                  index={i}
+                  fullArr={arr}
+                  themeName={data.name}
+                />
+              ))
+            : null}
         </>
       )}
     </>
