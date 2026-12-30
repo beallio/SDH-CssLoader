@@ -1,4 +1,6 @@
 mod browser;
+mod images;
+mod install;
 pub mod model;
 mod server;
 
@@ -14,8 +16,8 @@ use serde_json::{Map, json};
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::Write,
-    path::{Path, PathBuf},
+    io::{Read, Seek, Write},
+    path::{Component, Path, PathBuf},
     sync::{Arc, OnceLock, Weak},
     time::{Duration, Instant, SystemTime},
 };
@@ -70,6 +72,7 @@ struct Core {
 pub struct Backend {
     core: Mutex<Core>,
     mutations: Mutex<()>,
+    pending: Mutex<Option<install::StagedTheme>>,
     mapping_fetch: Mutex<()>,
     browser: Arc<Browser>,
     ready: watch::Sender<bool>,
@@ -116,6 +119,7 @@ impl Backend {
                 watcher: None,
             }),
             mutations: Mutex::new(()),
+            pending: Mutex::new(None),
             mapping_fetch: Mutex::new(()),
             browser: Browser::new(),
             ready,
@@ -146,6 +150,7 @@ impl Backend {
                 watcher: None,
             }),
             mutations: Mutex::new(()),
+            pending: Mutex::new(None),
             mapping_fetch: Mutex::new(()),
             browser: Browser::new(),
             ready,
@@ -165,10 +170,15 @@ impl Backend {
     }
 
     async fn initialize(self: &Arc<Self>) -> Result<(), String> {
-        self.core.lock().await.load_cached_mappings();
+        {
+            let mut core = self.core.lock().await;
+            install::clean_staging(&core.root);
+            core.load_cached_mappings();
+        }
         log::info!("Initializing css loader; max manifest version: {CSS_LOADER_VER}");
         self.create_steam_symlink().await;
         self.load(false).await?;
+        self.core.lock().await.remove_unused_images();
         let settings = {
             let core = self.core.lock().await;
             (
@@ -283,6 +293,7 @@ impl Backend {
                 let _ = store_write(&core.root, "watch", "1");
             }
             log::info!("Observing themes folder for file changes");
+            let root = core.root.clone();
             let weak = Arc::downgrade(self);
             tokio::spawn(async move {
                 let mut last = Instant::now() - Duration::from_secs(2);
@@ -290,7 +301,17 @@ impl Backend {
                     let Ok(event) = event else {
                         continue;
                     };
-                    if !event.kind.is_modify() || event.paths.iter().any(|path| path.is_dir()) {
+                    if !event.kind.is_modify()
+                        || event.paths.iter().all(|path| {
+                            path.strip_prefix(&root)
+                                .ok()
+                                .and_then(|path| path.iter().next())
+                                .is_some_and(|name| {
+                                    name.to_string_lossy().starts_with("cssloader-")
+                                })
+                        })
+                        || event.paths.iter().any(|path| path.is_dir())
+                    {
                         continue;
                     }
                     if !event.paths.iter().any(|path| {
@@ -431,8 +452,9 @@ impl Backend {
                 format!("Failed to find component '{component_name}'"),
             );
         };
-        let inject_id =
-            core.themes[theme_index].patches[patch_index].components[component_index].inject_id;
+        let component = &core.themes[theme_index].patches[patch_index].components[component_index];
+        let inject_id = component.inject_id;
+        let is_image = component.kind == "image-picker";
         core.themes[theme_index].patches[patch_index].components[component_index].value =
             value.to_owned();
         if let Err(error) = update_component(&mut core, theme_index, patch_index, component_index) {
@@ -445,6 +467,9 @@ impl Backend {
         }
         let user = core.user.clone();
         let _ = core.themes[theme_index].save(&user);
+        if is_image {
+            core.remove_unused_images();
+        }
         drop(core);
         self.browser.commit_all(false).await;
         result(true, "Success")
@@ -464,6 +489,7 @@ impl Backend {
             Ok(()) => {
                 core.themes.remove(index);
                 rebuild_inject_indices(&mut core);
+                core.remove_unused_images();
                 result(true, "Success")
             }
             Err(error) => result(false, error),
@@ -601,6 +627,36 @@ pub async fn rpc(
 
 async fn dispatch(backend: &Arc<Backend>, method: &str, args: Vec<Value>) -> Result<Value, String> {
     match method {
+        "get_home_path" => {
+            require_count(method, &args, 0, 0)?;
+            let core = backend.core.lock().await;
+            let home = core.steam.ancestors().nth(2).ok_or("Missing home folder")?;
+            Ok(json!(home))
+        }
+        "prepare_theme" => {
+            require_count(method, &args, 3, 3)?;
+            backend
+                .prepare_theme(
+                    string_arg(method, &args, 0, "kind")?,
+                    string_arg(method, &args, 1, "location")?,
+                    string_arg(method, &args, 2, "id")?,
+                )
+                .await
+        }
+        "commit_theme" | "discard_theme" => {
+            require_count(method, &args, 1, 1)?;
+            let token = string_arg(method, &args, 0, "token")?;
+            if method == "commit_theme" {
+                backend.commit_theme(token).await?;
+            } else {
+                backend.discard_theme(token).await;
+            }
+            Ok(Value::Null)
+        }
+        "fetch_store" => {
+            require_count(method, &args, 1, 1)?;
+            install::fetch_store(string_arg(method, &args, 0, "url")?).await
+        }
         "fetch_theme_path" => {
             require_count(method, &args, 0, 0)?;
             Ok(Value::String(
@@ -712,6 +768,15 @@ async fn dispatch(backend: &Arc<Backend>, method: &str, args: Vec<Value>) -> Res
                     string_arg(method, &args, 1, "url")?,
                 )
                 .await
+        }
+        "import_image" => {
+            require_count(method, &args, 1, 1)?;
+            let source = PathBuf::from(string_arg(method, &args, 0, "path")?);
+            let root = backend.core.lock().await.root.clone();
+            tokio::task::spawn_blocking(move || images::import_image(&root, &source))
+                .await
+                .map_err(|e| e.to_string())?
+                .map(Value::String)
         }
         "delete_theme" => {
             require_count(method, &args, 1, 1)?;
@@ -921,7 +986,7 @@ pub fn store_write(root: &Path, key: &str, value: &str) -> std::io::Result<()> {
     fs::write(store_path(root), contents)
 }
 fn store_or_file_config(root: &Path, key: &str) -> bool {
-    if root.join(key.to_uppercase()).exists() {
+    if root.join(key.to_uppercase()).is_file() {
         return true;
     }
     matches!(
@@ -955,7 +1020,12 @@ async fn load_core(
             }
         };
         let path = entry.path();
-        if !path.is_dir() {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("cssloader-")
+            || !path.is_dir()
+        {
             continue;
         }
         let arena_start = core.injects.len();
@@ -1487,7 +1557,9 @@ async fn install_theme(
         ));
     }
     let bytes = response.bytes().await.map_err(|e| e.to_string())?;
-    extract_zip(&bytes, root)?;
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    extract_deckthemes(&mut archive, root)?;
     if !no_deps && let Some(dependencies) = data.get("dependencies").and_then(Value::as_array) {
         for dependency in dependencies {
             if let (Some(name), Some(dependency_id)) = (
@@ -1512,24 +1584,86 @@ async fn install_theme(
     Ok(())
 }
 
-fn extract_zip(bytes: &[u8], root: &Path) -> Result<(), String> {
-    let mut archive =
-        zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+fn extract_deckthemes(
+    archive: &mut zip::ZipArchive<impl Read + Seek>,
+    root: &Path,
+) -> Result<(), String> {
+    let mut folders = HashSet::new();
+    let mut result = extract_zip(archive, root, None, &mut folders);
+    for folder in folders {
+        result = result.and(install::remove_if_present(
+            &root.join(folder).join(install::SOURCE),
+        ));
+    }
+    result
+}
+
+fn extract_zip(
+    archive: &mut zip::ZipArchive<impl Read + Seek>,
+    root: &Path,
+    limits: Option<(u64, usize)>,
+    folders: &mut HashSet<PathBuf>,
+) -> Result<(), String> {
+    const MAX_MANIFEST: u64 = 1024 * 1024;
+    let (mut remaining, max_entries) = limits.unwrap_or((u64::MAX, usize::MAX));
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        if index >= max_entries {
+            return Err("ZIP contains too many entries".into());
+        }
+        let entry = archive.by_index(index).map_err(|e| e.to_string())?;
         let Some(relative) = entry.enclosed_name() else {
             return Err("ZIP entry escapes target directory".into());
         };
-        let destination = root.join(relative);
-        if entry.is_dir() {
-            fs::create_dir_all(destination).map_err(|e| e.to_string())?;
+        if entry.name().split(['/', '\\']).any(|p| p == "..")
+            || relative.components().any(|c| c == Component::ParentDir)
+        {
+            return Err("ZIP entry escapes target directory".into());
+        }
+        if limits.is_some()
+            && relative
+                .components()
+                .filter(|c| *c != Component::CurDir)
+                .count()
+                > 32
+        {
+            return Err("ZIP entry path is too deep".into());
+        }
+        let mut components = relative.components().filter(|c| *c != Component::CurDir);
+        if let Some(Component::Normal(first)) = components.next()
+            && (entry.is_dir() || components.next().is_some())
+            && !folders.contains(Path::new(first))
+        {
+            folders.insert(PathBuf::from(first));
+        }
+        if relative.file_name() == Some(std::ffi::OsStr::new(install::SOURCE)) {
             continue;
         }
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let manifest = limits.is_some() && relative.ends_with("theme.json");
+        if manifest && entry.size() > MAX_MANIFEST {
+            return Err("theme.json is too large".into());
         }
-        let mut output = fs::File::create(destination).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut output).map_err(|e| e.to_string())?;
+        let destination = root.join(&relative);
+        let output = if entry.is_dir() {
+            fs::create_dir_all(destination).map_err(|e| e.to_string())?;
+            None
+        } else {
+            if let Some(parent) = destination.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            Some(fs::File::create(destination).map_err(|e| e.to_string())?)
+        };
+        let Some(mut output) = output else {
+            continue;
+        };
+        let limit = if manifest { MAX_MANIFEST } else { remaining };
+        let written = std::io::copy(&mut entry.take(limit.saturating_add(1)), &mut output)
+            .map_err(|e| e.to_string())?;
+        if manifest && written > MAX_MANIFEST {
+            return Err("theme.json is too large".into());
+        }
+        remaining = remaining
+            .checked_sub(written)
+            .ok_or("Extracted ZIP is too large")?;
     }
     Ok(())
 }
@@ -1601,6 +1735,16 @@ fn save_class_mappings(
 }
 
 impl Core {
+    fn remove_unused_images(&self) {
+        let live = self
+            .themes
+            .iter()
+            .flat_map(|theme| &theme.patches)
+            .flat_map(|patch| &patch.components)
+            .map(|component| component.value.as_str());
+        images::remove_unused_images(&self.root, live);
+    }
+
     fn requested_target(&self) -> Option<MappingTarget> {
         let settings = read_store(&self.root).ok()?;
         if settings.get("mappings_format")?.as_str() != "2.2" {
@@ -2312,6 +2456,44 @@ mod tests {
         assert!(core.injects[inject].uuids["~open~"].is_empty());
     }
     #[test]
+    fn flag_directories_do_not_enable_options() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("SERVER")).unwrap();
+        fs::write(dir.path().join("WATCH"), "").unwrap();
+        assert!(!store_or_file_config(dir.path(), "server"));
+        assert!(store_or_file_config(dir.path(), "watch"));
+    }
+
+    #[test]
+    fn deckthemes_extraction_skips_sources_and_cleans_up_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = |files: &[(&str, &str)]| {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            {
+                let mut writer = zip::ZipWriter::new(&mut bytes);
+                for &(name, data) in files {
+                    writer
+                        .start_file(name, zip::write::SimpleFileOptions::default())
+                        .unwrap();
+                    writer.write_all(data.as_bytes()).unwrap();
+                }
+                writer.finish().unwrap();
+            }
+            zip::ZipArchive::new(bytes).unwrap()
+        };
+        let root = dir.path().join("themes");
+        let mut archive = make(&[("cssloader_source.json", "{}")]);
+        extract_deckthemes(&mut archive, &root).unwrap();
+        assert!(!root.join("cssloader_source.json").exists());
+        fs::create_dir_all(root.join("Foo")).unwrap();
+        fs::write(root.join("Foo/cssloader_source.json"), "{}").unwrap();
+        let mut archive = make(&[("Foo/theme.css", "body {}"), ("../escape", "x")]);
+        assert!(extract_deckthemes(&mut archive, &root).is_err());
+        assert!(root.join("Foo/theme.css").is_file());
+        assert!(!root.join("Foo/cssloader_source.json").exists());
+    }
+
+    #[test]
     fn rejects_zip_traversal() {
         let mut bytes = std::io::Cursor::new(Vec::new());
         {
@@ -2324,7 +2506,7 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(
-            extract_zip(bytes.get_ref(), dir.path()).unwrap_err(),
+            extract_deckthemes(&mut zip::ZipArchive::new(bytes).unwrap(), dir.path()).unwrap_err(),
             "ZIP entry escapes target directory"
         );
         assert!(!dir.path().parent().unwrap().join("escape").exists());

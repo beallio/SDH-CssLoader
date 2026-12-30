@@ -1,6 +1,14 @@
 import { fetchNoCors } from "@decky/api";
 import { CssLoaderState } from "./state";
-import { toast, storeWrite, downloadThemeFromUrl, reloadBackend } from "./python";
+import {
+  toast,
+  storeWrite,
+  downloadThemeFromUrl,
+  reloadBackend,
+  prepareTheme,
+  discardTheme,
+  commitTheme,
+} from "./python";
 import { ThemeQueryRequest, ThemeQueryResponse } from "./apiTypes";
 import { generateParamStr, markInstalled } from "./logic";
 
@@ -215,20 +223,59 @@ export function toggleStar(themeId: string, isStarred: boolean, authToken: strin
     });
 }
 
-/** Returns whether the theme installed. On success it also clears the theme's update marker. */
 export async function installTheme(themeId: string): Promise<boolean> {
+  return runInstall(themeId, "Install Failed", async () => {
+    const res = await downloadThemeFromUrl(themeId);
+    // Most download errors come back inside a successful call as {success: false, message}.
+    if (!res.success) return res.result;
+    return res.result?.success === false ? res.result.message : undefined;
+  });
+}
+
+export async function updateTheme(themeId: string): Promise<boolean> {
+  const { localThemeList, customStores } = globalState!.getPublicState();
+  const theme = localThemeList.find((item) => item.id === themeId);
+  if (!theme?.source) return installTheme(themeId);
+  const { source } = theme;
+  if (source.kind !== "store") {
+    toast("Update Failed", "Add this theme again to update it.");
+    return false;
+  }
+  if (!customStores.some((store) => store.url === source.location)) {
+    toast("Update Failed", "The store of this theme has been removed.");
+    return false;
+  }
+
+  return runInstall(themeId, "Update Failed", async () => {
+    const prepared = await prepareTheme("store", source.location, source.id);
+    if (!prepared.success) return prepared.result;
+    const { token, replaces } = prepared.result;
+    if (
+      replaces?.name !== theme.name ||
+      replaces.source?.kind !== "store" ||
+      replaces.source.location !== source.location ||
+      replaces.source.id !== source.id
+    ) {
+      await discardTheme(token);
+      return "The store now has a different theme with this ID.";
+    }
+    const committed = await commitTheme(token);
+    return committed.success ? undefined : committed.result;
+  });
+}
+
+async function runInstall(
+  themeId: string,
+  failureTitle: string,
+  install: () => Promise<string | undefined>
+): Promise<boolean> {
+  if (globalState!.getPublicState().isInstalling) return false;
   const setGlobalState = globalState!.setGlobalState.bind(globalState);
   setGlobalState("isInstalling", true);
   try {
-    const res = await downloadThemeFromUrl(themeId);
-    // Most download errors come back inside a successful call as {success: false, message}.
-    const error = !res.success
-      ? res.result
-      : res.result?.success === false
-      ? res.result.message
-      : undefined;
+    const error = await install();
     if (error !== undefined) {
-      toast("Install Failed", String(error));
+      toast(failureTitle, String(error));
       return false;
     }
     await reloadBackend();

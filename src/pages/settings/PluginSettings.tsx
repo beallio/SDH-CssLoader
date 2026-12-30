@@ -2,6 +2,7 @@ import { DialogButton, DropdownItem, Field, Focusable, ToggleField } from "@deck
 import { useMemo, useState, useEffect } from "react";
 import { useCssLoaderState } from "../../state";
 import { toast } from "../../python";
+import { CustomStoresSettings } from "../../components/CustomStoresSettings";
 import { setNavPatch } from "../../deckyPatches/NavPatch";
 import {
   getWatchState,
@@ -215,6 +216,7 @@ export function PluginSettings() {
           onChange={setUnminify}
         />
       </Focusable>
+      <CustomStoresSettings />
     </div>
   );
 }

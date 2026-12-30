@@ -1,7 +1,17 @@
 import { call, fetchNoCors, toaster } from "@decky/api";
 import { CssLoaderState } from "./state";
-import { Theme, ThemeError, isTheme, isThemeError } from "./ThemeTypes";
+import {
+  CustomStore,
+  Theme,
+  ThemeError,
+  ThemeSource,
+  isCustomStoreIndex,
+  isPreparedTheme,
+  isTheme,
+  isThemeError,
+} from "./ThemeTypes";
 import { bulkThemeUpdateCheck } from "./logic/bulkThemeUpdateCheck";
+import { clearRemovedStoreUpdates } from "./logic/storeUpdates";
 
 export var globalState: CssLoaderState | undefined = undefined;
 
@@ -35,6 +45,7 @@ export async function callBackendAs<T>(
 export const isString = (value: unknown): value is string => typeof value === "string";
 export const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 const isNumber = (value: unknown): value is number => typeof value === "number";
+const isNull = (value: unknown): value is null => value === null;
 const isThemeList = (value: unknown): value is Theme[] => Array.isArray(value) && value.every(isTheme);
 const isLoadErrors = (value: unknown): value is { fails: ThemeError[] } =>
   typeof value === "object" &&
@@ -42,6 +53,30 @@ const isLoadErrors = (value: unknown): value is { fails: ThemeError[] } =>
   "fails" in value &&
   Array.isArray(value.fails) &&
   value.fails.every(isThemeError);
+
+export function getHomePath() {
+  return callBackendAs(isString, "get_home_path");
+}
+
+export function importImage(path: string) {
+  return callBackendAs(isString, "import_image", path);
+}
+
+export function prepareTheme(kind: ThemeSource["kind"], location: string, id = "") {
+  return callBackendAs(isPreparedTheme, "prepare_theme", kind, location, id);
+}
+
+export function commitTheme(token: string) {
+  return callBackendAs(isNull, "commit_theme", token);
+}
+
+export function discardTheme(token: string) {
+  return callBackendAs(isNull, "discard_theme", token);
+}
+
+export function fetchStore(url: string) {
+  return callBackendAs(isCustomStoreIndex, "fetch_store", url);
+}
 
 export function fetchThemePath() {
   return callBackendAs(isString, "fetch_theme_path");
@@ -76,7 +111,6 @@ export async function scheduleCheckForUpdates() {
         recursiveCheck();
         return;
       }
-      // After testing, it appears that, if there is no wifi, bulkThemeUpdateCheck returns an empty array, this is okay, the try catch is just for extra safety
       try {
         const data = await bulkThemeUpdateCheck();
         if (data) {
@@ -191,6 +225,39 @@ export function storeRead(key: string) {
 
 export function storeWrite(key: string, value: string) {
   return callBackend("store_write", key, value);
+}
+
+export async function readCustomStores(): Promise<CustomStore[]> {
+  const res = await storeRead("customStores");
+  let stores: CustomStore[] = [];
+  if (res.success && res.result) {
+    try {
+      const parsed: unknown = JSON.parse(res.result);
+      if (Array.isArray(parsed)) {
+        stores = parsed.filter(
+          (store) => typeof store?.url === "string" && typeof store.name === "string"
+        );
+      }
+    } catch {
+      // An unreadable list must not prevent other themes from checking for updates.
+    }
+  }
+  globalState!.setGlobalState("customStores", stores);
+  return stores;
+}
+
+export async function saveCustomStores(stores: CustomStore[]) {
+  const res = await storeWrite("customStores", JSON.stringify(stores));
+  if (res.success) {
+    const { selectedStoreUrl, updateStatuses, localThemeList } = globalState!.getPublicState();
+    const statuses = clearRemovedStoreUpdates(updateStatuses, localThemeList, stores);
+    if (statuses !== updateStatuses) globalState!.setGlobalState("updateStatuses", statuses);
+    if (selectedStoreUrl && !stores.some((store) => store.url === selectedStoreUrl)) {
+      globalState!.setGlobalState("selectedStoreUrl", "");
+    }
+    globalState!.setGlobalState("customStores", stores);
+  }
+  return res;
 }
 
 

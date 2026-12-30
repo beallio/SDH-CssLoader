@@ -1,7 +1,7 @@
 import { Field, PanelSectionRow } from "@decky/ui";
 import { useState } from "react";
 import { FaChevronRight, FaDownload } from "react-icons/fa";
-import { installTheme } from "../../api";
+import { updateTheme } from "../../api";
 import { getOutdatedThemeIds } from "../../logic";
 import { useCssLoaderState } from "../../state";
 
@@ -21,7 +21,7 @@ export function QAMUpdateRow() {
     try {
       for (let i = 0; i < targets.length; i++) {
         setProgress({ current: i + 1, total: targets.length });
-        await installTheme(targets[i]);
+        await updateTheme(targets[i]);
       }
     } finally {
       setProgress(null);

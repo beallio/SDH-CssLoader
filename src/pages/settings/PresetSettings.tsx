@@ -4,7 +4,7 @@ import { Flags, Theme } from "../../ThemeTypes";
 import { useState } from "react";
 import { PresetSelectionDropdown } from "../../components";
 import { FullscreenProfileEntry } from "../../components/ThemeSettings/FullscreenProfileEntry";
-import { installTheme } from "../../api";
+import { updateTheme } from "../../api";
 
 export function PresetSettings() {
   const { localThemeList } = useCssLoaderState();
@@ -13,7 +13,7 @@ export function PresetSettings() {
 
   async function handleUpdate(e: Theme) {
     setInstalling(true);
-    await installTheme(e.id);
+    await updateTheme(e.id);
     setInstalling(false);
   }
 

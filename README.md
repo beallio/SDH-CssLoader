@@ -7,6 +7,44 @@ This version replaces the plugin's Python backend with a native program. It work
 
 Install the `SDH-CssLoader-<version>.zip` package with Decky Loader's local file installer. Do not use GitHub's source-code ZIP. Your installed themes and settings stay in place.
 
+## Add themes from other places
+
+You can use themes that are not in the DeckThemes store.
+
+- **From GitHub or a link:** open CSS Loader's settings, go to the installed themes and choose **Add Theme**. Type a GitHub name such as `owner/repository`, or the address of a ZIP file that starts with `https://`.
+- **From a file:** choose **Add Theme**, then **Choose ZIP File**.
+- **From another store:** in CSS Loader's settings, type the store's address under the custom stores and choose **Add Store**. Then choose the store at the top of the theme browser.
+
+CSS Loader asks before it adds a store or installs a theme that has not been reviewed. You can turn this off with **Show warnings for unreviewed sources**. It always asks before a new theme replaces one that you already have.
+
+Themes from a custom store get updates from that store. To update a theme from a link or a file, add it again.
+
+If a theme lets you choose a picture, you can choose one from any folder. CSS Loader keeps its own copy and deletes it when no theme uses it.
+
+### Make your own store
+
+A store is one JSON file that you can put on any website with an `https://` address, for example GitHub Pages:
+
+```json
+{
+  "name": "My Themes",
+  "themes": [
+    {
+      "id": "my-theme",
+      "name": "My Theme",
+      "author": "Me",
+      "version": "v1.0",
+      "download": "https://example.com/my-theme.zip",
+      "image": "https://example.com/preview.jpg",
+      "manifest_version": 9,
+      "sha256": "the SHA-256 checksum of the ZIP file"
+    }
+  ]
+}
+```
+
+`image`, `manifest_version` and `sha256` are optional. To publish an update, change `version` and the ZIP file. If you use `sha256`, change it too.
+
 ## What's changed
 
 Compared with the standard CSS Loader 2.1.4:

@@ -7,7 +7,7 @@ import { FaChevronRight, FaSlidersH } from "react-icons/fa";
 import { useCssLoaderState } from "../state";
 // This has to be a direct import to avoid the circular dependency
 import { ThemeSettingsModalRoot } from "./Modals/ThemeSettingsModal";
-import { installTheme } from "../api";
+import { updateTheme } from "../api";
 import { toggleTheme } from "../backend/backendHelpers/toggleTheme";
 
 export const ThemeToggle: VFC<{
@@ -51,7 +51,7 @@ export const ThemeToggle: VFC<{
   const updateButtonProps =
     updateStatus === "outdated"
       ? {
-          onSecondaryButton: () => installTheme(data.id),
+          onSecondaryButton: () => updateTheme(data.id),
           onSecondaryActionDescription: "Update Theme",
         }
       : {};

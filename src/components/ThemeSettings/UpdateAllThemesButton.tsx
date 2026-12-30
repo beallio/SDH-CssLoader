@@ -4,8 +4,10 @@ import { Theme } from "../../ThemeTypes";
 import { FaDownload } from "react-icons/fa";
 
 export function UpdateAllThemesButton({
+  disabled,
   handleUpdate,
 }: {
+  disabled: boolean;
   handleUpdate: (entry: Theme) => Promise<void>;
 }) {
   const { updateStatuses, localThemeList } = useCssLoaderState();
@@ -21,7 +23,11 @@ export function UpdateAllThemesButton({
   return (
     <>
       {updateStatuses.filter((e) => e[1] === "outdated").length > 0 && (
-        <DialogButton className="CSSLoader_InstalledThemes_UpdateAllButton" onClick={updateAll}>
+        <DialogButton
+          className="CSSLoader_InstalledThemes_UpdateAllButton"
+          disabled={disabled}
+          onClick={updateAll}
+        >
           <FaDownload />
           <span>Update All Themes</span>
         </DialogButton>

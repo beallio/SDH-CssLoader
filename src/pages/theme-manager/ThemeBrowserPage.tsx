@@ -1,4 +1,5 @@
-import { Focusable } from "@decky/ui";
+import { DropdownItem, Focusable } from "@decky/ui";
+import { CustomStoreBrowser } from "./CustomStoreBrowser";
 import {
   ComponentProps,
   FC,
@@ -21,6 +22,8 @@ import { LoadStatus, StatusMessage } from "../../components/StatusMessage";
 export const ThemeBrowserPage: FC = () => {
   const {
     browseThemeList: themeArr,
+    customStores,
+    selectedStoreUrl,
     themeSearchOpts: searchOpts,
     apiShortToken,
     apiFullToken,
@@ -51,20 +54,40 @@ export const ThemeBrowserPage: FC = () => {
     }
   }, []);
 
+  const store = customStores.find(({ url }) => url === selectedStoreUrl);
   return (
-    <ThemeBrowser
-      themeArr={themeArr}
-      themeArrVarName="browseThemeList"
-      searchOpts={searchOpts}
-      searchOptsVarName="themeSearchOpts"
-      prevSearchOpts={prevSearchOpts}
-      prevSearchOptsVarName="prevSearchOpts"
-      unformattedFilters={serverFilters}
-      unformattedFiltersVarName="serverFilters"
-      getTargetsPath="/themes/filters?type=CSS"
-      fetchPath="/themes"
-      firstCardRef={firstCardRef}
-    />
+    <>
+      {customStores.length > 0 && (
+        <Focusable>
+          <DropdownItem
+            label="Store"
+            selectedOption={store?.url ?? ""}
+            rgOptions={[
+              { data: "", label: "DeckThemes" },
+              ...customStores.map(({ url, name }) => ({ data: url, label: name })),
+            ]}
+            onChange={({ data }) => setGlobalState("selectedStoreUrl", data)}
+          />
+        </Focusable>
+      )}
+      {store ? (
+        <CustomStoreBrowser key={store.url} store={store} />
+      ) : (
+        <ThemeBrowser
+          themeArr={themeArr}
+          themeArrVarName="browseThemeList"
+          searchOpts={searchOpts}
+          searchOptsVarName="themeSearchOpts"
+          prevSearchOpts={prevSearchOpts}
+          prevSearchOptsVarName="prevSearchOpts"
+          unformattedFilters={serverFilters}
+          unformattedFiltersVarName="serverFilters"
+          getTargetsPath="/themes/filters?type=CSS"
+          fetchPath="/themes"
+          firstCardRef={firstCardRef}
+        />
+      )}
+    </>
   );
 };
 
