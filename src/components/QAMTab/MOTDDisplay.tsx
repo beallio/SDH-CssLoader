@@ -50,46 +50,50 @@ export function MOTDDisplay() {
   if (motd && motd?.name && !hidden) {
     return (
       <PanelSection>
+        <style>
+          {`
+          .CSSLoader_MOTD_DismissButton {
+            width: 32px !important;
+            min-width: 32px !important;
+            height: 32px !important;
+            padding: 0 !important;
+            border-radius: 4px !important;
+            position: absolute !important;
+            top: 4px;
+            right: 4px;
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+            background: transparent;
+          }
+          `}
+        </style>
         <Focusable
           style={{
-            // Transparency is 20% of the color
-            backgroundColor: `${severity.color}33`,
+            backgroundColor: `${severity.color}22`,
             color: severity.text,
-            borderColor: severity.color,
-            borderWidth: "2px",
-            borderStyle: "solid",
-            padding: "0.75em",
+            borderLeft: `3px solid ${severity.color}`,
+            borderRadius: "4px",
+            padding: "8px 36px 8px 11px",
             display: "flex",
             flexDirection: "column",
+            gap: "2px",
             position: "relative",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", paddingRight: "2em" }}>
-            <span style={{ fontWeight: "bold" }}>{motd?.name}</span>
-            <DialogButton
-              {...{ "aria-label": "Dismiss" }}
-              onOKActionDescription="Dismiss"
+          <span style={{ fontWeight: "bold" }}>{motd?.name}</span>
+          <DialogButton
+            {...{ "aria-label": "Dismiss" }}
+            onOKActionDescription="Dismiss"
+            className="CSSLoader_MOTD_DismissButton"
+            onClick={dismiss}
+          >
+            <FaTimes
               style={{
-                width: "40px",
-                minWidth: "40px",
-                height: "40px",
-                padding: "0",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                position: "absolute",
-                top: "0",
-                right: "0",
+                height: ".75em",
               }}
-              onClick={dismiss}
-            >
-              <FaTimes
-                style={{
-                  height: ".75em",
-                }}
-              />
-            </DialogButton>
-          </div>
+            />
+          </DialogButton>
           <span style={{ fontSize: "0.75em", whiteSpace: "pre-line" }}>{motd?.description}</span>
         </Focusable>
       </PanelSection>

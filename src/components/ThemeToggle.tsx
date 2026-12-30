@@ -1,9 +1,9 @@
-import { ButtonItem, Focusable, PanelSectionRow, ToggleField, showModal } from "@decky/ui";
+import { Field, Focusable, PanelSectionRow, ToggleField, showModal } from "@decky/ui";
 import { VFC, useState, useMemo } from "react";
-import { Flags, LocalThemeStatus, Theme, UpdateStatus } from "../ThemeTypes";
+import { Flags, LocalThemeStatus, Theme } from "../ThemeTypes";
 
 import { ThemePatch } from "./ThemePatch";
-import { RiArrowDownSFill, RiArrowUpSFill } from "react-icons/ri";
+import { FaChevronRight, FaSlidersH } from "react-icons/fa";
 import { useCssLoaderState } from "../state";
 // This has to be a direct import to avoid the circular dependency
 import { ThemeSettingsModalRoot } from "./Modals/ThemeSettingsModal";
@@ -65,22 +65,6 @@ export const ThemeToggle: VFC<{
           {...modalButtonProps}
           {...updateButtonProps}
         >
-          {updateStatus === "outdated" && (
-            <div
-              className="CssLoader_ThemeBrowser_SingleItem_NotifBubble"
-              style={{
-                position: "absolute",
-                top: "0",
-                right: isFullscreen ? "-1.5em" : "-1em",
-                // This creates the triangle effect
-                background: "linear-gradient(45deg, transparent 49%, #fca904 50%)",
-                // The focusRing has a z index of 10000, so this is just to be cheeky
-                zIndex: "10001",
-                width: "20px",
-                height: "20px",
-              }}
-            ></div>
-          )}
           <ToggleField
             key={toggleKey}
             disabled={isInstalling}
@@ -88,11 +72,18 @@ export const ThemeToggle: VFC<{
             checked={data.enabled}
             label={data.display_name}
             description={
-              isPreset
-                ? `Preset`
-                : `${updateStatus === "outdated" ? "Update Available" : data.version} | ${
-                    data.author
-                  }`
+              isPreset ? (
+                "Preset"
+              ) : updateStatus === "outdated" ? (
+                <span className="CSSLoader_QAM_UpdateDesc">
+                  <span className="CSSLoader_QAM_UpdateDot" aria-hidden="true" />
+                  <span>Update available</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{data.author}</span>
+                </span>
+              ) : (
+                `${data.version} · ${data.author}`
+              )
             }
             onChange={async (switchValue: boolean) => {
               toggleTheme(data, switchValue, () => setToggleKey((k) => k + 1), setCollapsed);
@@ -103,37 +94,45 @@ export const ThemeToggle: VFC<{
       {data.enabled && data.patches.length > 0 && (
         <>
           {collapsible && (
-            <div className="CSSLoader_QAM_CollapseButton_Container">
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  bottomSeparator={collapsed ? "standard" : "none"}
-                  onClick={() => setCollapsed(!collapsed)}
-                >
-                  {collapsed ? (
-                    <RiArrowDownSFill
-                      style={{ transform: "translate(0, -13px)", fontSize: "1.5em" }}
-                    />
-                  ) : (
-                    <RiArrowUpSFill
-                      style={{ transform: "translate(0, -12px)", fontSize: "1.5em" }}
-                    />
-                  )}
-                </ButtonItem>
-              </PanelSectionRow>
-            </div>
+            <PanelSectionRow>
+              <Field
+                className={`CSSLoader_QAM_DisclosureField${collapsed ? "" : " CSSLoader_QAM_DisclosureExpanded"}`}
+                focusable
+                highlightOnFocus
+                bottomSeparator={collapsed ? "standard" : "none"}
+                onClick={() => setCollapsed((c) => !c)}
+                onOKActionDescription={collapsed ? "Show Options" : "Hide Options"}
+                {...modalButtonProps}
+                label={
+                  <span className="CSSLoader_QAM_DisclosureLabel">
+                    <FaSlidersH aria-hidden="true" />
+                    <span>Options</span>
+                  </span>
+                }
+              >
+                <span className="CSSLoader_QAM_DisclosureRight">
+                  <span className="CSSLoader_QAM_DisclosureCount">{data.patches.length}</span>
+                  <FaChevronRight className="CSSLoader_QAM_DisclosureChevron" aria-hidden="true" />
+                </span>
+              </Field>
+            </PanelSectionRow>
           )}
-          {!collapsible || !collapsed
-            ? data.patches.map((x, i, arr) => (
-                <ThemePatch
-                  key={x.name}
-                  data={x}
-                  index={i}
-                  fullArr={arr}
-                  themeName={data.name}
-                />
-              ))
-            : null}
+          {!collapsible || !collapsed ? (
+            <div className="CSSLoader_QAM_PatchGroupWrap">
+              <div className="CSSLoader_QAM_PatchGroup">
+                {data.patches.map((x, i, arr) => (
+                  <ThemePatch
+                    key={x.name}
+                    data={x}
+                    index={i}
+                    fullArr={arr}
+                    themeName={data.name}
+                    inGroup={collapsible}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
         </>
       )}
     </>

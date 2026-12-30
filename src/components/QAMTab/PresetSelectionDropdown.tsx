@@ -19,6 +19,7 @@ export function PresetSelectionDropdown() {
       <DropdownItem
         key={dropdownKey}
         layout="below"
+        bottomSeparator="thick"
         label="Selected Profile"
         selectedOption={
           localThemeList.filter((e) => e.enabled && e.flags.includes(Flags.isPreset)).length > 1

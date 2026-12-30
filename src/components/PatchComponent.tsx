@@ -57,7 +57,7 @@ export const PatchComponent: VFC<{
               layout="below"
             >
               <div style={{ display: "flex", alignItems: "center" }}>
-                <span>Open {data.name}</span>
+                <span>{data.name}</span>
                 <div
                   style={{
                     marginLeft: "auto",
@@ -106,26 +106,17 @@ export const PatchComponent: VFC<{
                 layout={"below"}
               >
                 <div style={{ display: "flex", alignItems: "center" }}>
-                  <span>Open {data.name}</span>
+                  <span>{data.name}</span>
                   <div
                     style={{
                       marginLeft: "auto",
-                      width: "24px",
-                      height: "24px",
-                      backgroundColor: "#000",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
+                      width: "22px",
+                      height: "22px",
+                      borderRadius: "4px",
+                      border: "1px solid rgba(255, 255, 255, 0.28)",
+                      backgroundColor: colorObj.string(),
                     }}
-                  >
-                    <div
-                      style={{
-                        backgroundColor: colorObj.string(),
-                        width: "20px",
-                        height: "20px",
-                      }}
-                    />
-                  </div>
+                  />
                 </div>
               </ButtonItem>
             </PanelSectionRow>

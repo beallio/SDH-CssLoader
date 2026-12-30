@@ -38,7 +38,8 @@ export const ThemePatch: VFC<{
   fullArr: Patch[];
   themeName: string;
   modal?: boolean;
-}> = ({ data, index, fullArr, themeName, modal = false }) => {
+  inGroup?: boolean;
+}> = ({ data, index, fullArr, themeName, modal = false, inGroup = false }) => {
   const { selectedPreset } = useCssLoaderState();
   const [selectedValue, setSelectedValue] = useState(data.value);
   useEffect(() => {
@@ -46,7 +47,7 @@ export const ThemePatch: VFC<{
   }, [data.value]);
   const selectedIndex = data.options.indexOf(selectedValue);
 
-  const bottomSeparatorValue = fullArr.length - 1 === index ? "standard" : "none";
+  const bottomSeparatorValue = !inGroup && fullArr.length - 1 === index ? "standard" : "none";
 
   async function setPatchValue(value: string) {
     // No theme-list refresh follows a patch write; keep the shared object current for rows that remount later.
@@ -66,7 +67,7 @@ export const ThemePatch: VFC<{
           <PanelSectionRow>
             <SliderField
               bottomSeparator={bottomSeparatorValue}
-              label={modal ? data.name : <PatchLabel name={data.name} />}
+              label={data.name}
               min={0}
               max={data.options.length - 1}
               value={selectedIndex}
@@ -96,7 +97,7 @@ export const ThemePatch: VFC<{
           <PanelSectionRow>
             <ToggleField
               bottomSeparator={bottomSeparatorValue}
-              label={modal ? data.name : <PatchLabel name={data.name} />}
+              label={data.name}
               checked={selectedValue === "Yes"}
               onChange={(bool) => {
                 const newValue = bool ? "Yes" : "No";
@@ -120,7 +121,7 @@ export const ThemePatch: VFC<{
             <DropdownItem
               layout="below"
               bottomSeparator={bottomSeparatorValue}
-              label={modal ? data.name : <PatchLabel name={data.name} />}
+              label={data.name}
               menuLabel={`${data.name}`}
               rgOptions={data.options.map((x, i) => {
                 return { data: i, label: x };
@@ -145,11 +146,9 @@ export const ThemePatch: VFC<{
       return (
         <>
           <PanelSectionRow>
-            {modal ? (
-              <span style={{ color: "#dcdedf" }}>{data.name}</span>
-            ) : (
-              <PatchLabel name={data.name} />
-            )}
+            <span style={{ color: "#dcdedf", fontSize: modal ? undefined : "0.9em" }}>
+              {data.name}
+            </span>
           </PanelSectionRow>
           <ComponentWrapper
             data={data}
@@ -162,17 +161,4 @@ export const ThemePatch: VFC<{
     default:
       return null;
   }
-};
-
-const PatchLabel = ({ name }: { name: string }) => {
-  return (
-    <div
-      className="DialogLabel"
-      style={{
-        marginBottom: "0px",
-      }}
-    >
-      {name}
-    </div>
-  );
 };
