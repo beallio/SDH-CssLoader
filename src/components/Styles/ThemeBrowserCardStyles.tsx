@@ -19,9 +19,7 @@ export function ThemeBrowserCardStyles({ customCardSize }: { customCardSize?: nu
             ? (195 / 16) * 10 + "px"
             : (152 / 16) * 10 + "px"
         };
-        --cssloader-themecard-fontsize: ${
-          browserCardSize === 3 ? "1em" : browserCardSize === 4 ? "0.75em" : "0.5em"
-        };
+        --cssloader-themecard-fontsize: ${browserCardSize === 3 ? "1em" : "0.75em"};
         --cssloader-themecard-bubblesize: ${
           browserCardSize === 3 ? "40px" : browserCardSize === 4 ? "30px" : "20px"
         };
@@ -117,6 +115,9 @@ export function ThemeBrowserCardStyles({ customCardSize }: { customCardSize?: nu
       }
       .CSSLoader_ThemeCard_SubTitle {
         font-size: 0.75em;
+      }
+      .CSSLoader_ThemeCard_Grid_5 .CSSLoader_ThemeCard_SubTitle {
+        display: none;
       }
     `}
     </style>

@@ -162,8 +162,10 @@ export function ExpandedViewStyles({
       gap: 0.25em;
     }
     .CSSLoader_configure-button {
-      width: 1em !important;
-      min-width: 1em !important;
+      width: 40px !important;
+      min-width: 40px !important;
+      height: 40px !important;
+      padding: 0 !important;
       position: relative;
     }
     .CSSLoader_absolute-center {

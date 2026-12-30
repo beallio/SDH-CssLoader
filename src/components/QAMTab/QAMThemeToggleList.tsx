@@ -1,4 +1,4 @@
-import { Focusable } from "@decky/ui";
+import { Focusable, gamepadDialogClasses } from "@decky/ui";
 import { FaEyeSlash } from "react-icons/fa";
 import { useCssLoaderState } from "../../state";
 import { Flags } from "../../ThemeTypes";
@@ -26,8 +26,20 @@ export function QAMThemeToggleList() {
           align-items: stretch;
           width: 100%;
         }
+        .CSSLoader_QAM_CollapseButton_Container .${gamepadDialogClasses.Field} {
+          padding-top: 0 !important;
+          padding-bottom: 0 !important;
+        }
         .CSSLoader_QAM_CollapseButton_Container button {
-          height: 10px !important;
+          height: 40px !important;
+          min-height: 40px !important;
+          padding: 0 !important;
+          display: flex !important;
+          align-items: center;
+          justify-content: center;
+        }
+        .CSSLoader_QAM_CollapseButton_Container button svg {
+          transform: none !important;
         }
         `}
       </style>
@@ -36,7 +48,7 @@ export function QAMThemeToggleList() {
           {localThemeList
             .filter((e) => !unpinnedThemes.includes(e.id) && !e.flags.includes(Flags.isPreset))
             .map((x) => (
-              <ThemeToggle data={x} collapsible showModalButtonPrompt />
+              <ThemeToggle key={x.id} data={x} collapsible showModalButtonPrompt />
             ))}
         </>
       </Focusable>

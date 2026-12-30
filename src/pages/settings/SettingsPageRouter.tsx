@@ -47,9 +47,9 @@ export function SettingsPageRouter() {
           }
           .CSSLoader_FullTheme_DialogButton {
             width: fit-content !important;
-            min-width: fit-content !important;
-            height: fit-content !important;
-            padding: 10px 12px !important;
+            min-width: 40px !important;
+            height: 40px !important;
+            padding: 0 12px !important;
           }
           .CSSLoader_FullTheme_IconTranslate {
             transform: translate(0px, 2px);

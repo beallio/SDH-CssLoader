@@ -21,7 +21,7 @@ export function DeleteMenu({
     <Focusable>
       <PanelSection title="Delete Themes">
         {themeList.map((e) => (
-          <div>
+          <div key={e.id}>
             <DialogCheckbox
               onChange={(checked) => {
                 if (checked) {
