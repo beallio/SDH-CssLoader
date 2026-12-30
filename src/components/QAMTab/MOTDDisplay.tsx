@@ -67,6 +67,8 @@ export function MOTDDisplay() {
           <div style={{ display: "flex", justifyContent: "space-between", paddingRight: "2em" }}>
             <span style={{ fontWeight: "bold" }}>{motd?.name}</span>
             <DialogButton
+              {...{ "aria-label": "Dismiss" }}
+              onOKActionDescription="Dismiss"
               style={{
                 width: "40px",
                 minWidth: "40px",

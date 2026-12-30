@@ -3,6 +3,7 @@ import {
   ComponentProps,
   FC,
   MutableRefObject,
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -15,6 +16,8 @@ import { ThemeQueryRequest, ThemeQueryResponse } from "../../apiTypes";
 import { useCssLoaderState } from "../../state";
 import { BrowserSearchFields, VariableSizeCard, LoadMoreButton } from "../../components";
 import { LoadStatus, StatusMessage } from "../../components/StatusMessage";
+
+const MemoizedVariableSizeCard = memo(VariableSizeCard);
 
 export const ThemeBrowserPage: FC = () => {
   const {
@@ -185,7 +188,7 @@ export function ThemeBrowser({
         {themeArr.items
           .filter((e) => e.manifestVersion <= backendVersion)
           .map((e, i) => (
-            <VariableSizeCard
+            <MemoizedVariableSizeCard
               refPassthrough={
                 i === indexToSnapTo ? endOfPageRef : i === 0 ? firstCardRef : undefined
               }

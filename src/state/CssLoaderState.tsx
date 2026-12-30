@@ -39,7 +39,6 @@ interface PublicCssLoaderState {
   apiMeData: AccountData | undefined;
   // This is a unix timestamp
   nextUpdateCheckTime: number;
-  updateCheckTimeout: number | undefined;
 
   unminifyModeOn: boolean;
   navPatchInstance: Patch | undefined;
@@ -65,7 +64,6 @@ export class CssLoaderState {
   private currentTab: string = "ThemeBrowser";
   private forceScrollBackUp: boolean = false;
   private nextUpdateCheckTime: number = 0;
-  private updateCheckTimeout: number | undefined = undefined;
   private navPatchInstance: Patch | undefined = undefined;
 
   private updateStatuses: UpdateStatus[] = [];
@@ -156,7 +154,6 @@ export class CssLoaderState {
       currentTab: this.currentTab,
       forceScrollBackUp: this.forceScrollBackUp,
       nextUpdateCheckTime: this.nextUpdateCheckTime,
-      updateCheckTimeout: this.updateCheckTimeout,
       apiUrl: this.apiUrl,
       apiShortToken: this.apiShortToken,
       apiFullToken: this.apiFullToken,

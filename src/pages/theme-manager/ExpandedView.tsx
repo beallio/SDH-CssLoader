@@ -27,6 +27,7 @@ export const ExpandedViewPage: VFC = () => {
     currentExpandedTheme,
     isInstalling,
     apiFullToken,
+    apiUrl,
     themeSearchOpts,
     setGlobalState,
   } = useCssLoaderState();
@@ -202,7 +203,8 @@ export const ExpandedViewPage: VFC = () => {
                             width={imageCarouselEntryWidth}
                             height={imageCarouselEntryHeight}
                             style={{ objectFit: "contain" }}
-                            src={`https://api.deckthemes.com/blobs/${fullThemeData.images[id].id}`}
+                            src={`${apiUrl}/blobs/${fullThemeData.images[id].id}`}
+                            alt={`${fullThemeData.displayName} screenshot ${id + 1} of ${fullThemeData.images.length}`}
                           />
                         </Focusable>
                       );
@@ -222,8 +224,13 @@ export const ExpandedViewPage: VFC = () => {
                     style={{ objectFit: "contain" }}
                     src={
                       fullThemeData.images.length > 0
-                        ? `https://api.deckthemes.com/blobs/${fullThemeData.images?.[focusedImage]?.id}`
+                        ? `${apiUrl}/blobs/${fullThemeData.images?.[focusedImage]?.id}`
                         : `https://share.deckthemes.com/cssplaceholder.png`
+                    }
+                    alt={
+                      fullThemeData.images.length > 0
+                        ? `${fullThemeData.displayName} screenshot ${focusedImage + 1} of ${fullThemeData.images.length}`
+                        : ""
                     }
                   />
                   {fullThemeData.images.length > 1 && (
@@ -258,7 +265,7 @@ export const ExpandedViewPage: VFC = () => {
                 </div>
                 {/* Description */}
                 <Focusable
-                  focusWithinClassName="gpfocuswihtin"
+                  focusWithinClassName="gpfocuswithin"
                   className="CSSLoader_flex-col CSSLoader_gap-1/4"
                   onActivate={() => {}}
                 >
@@ -345,6 +352,8 @@ export const ExpandedViewPage: VFC = () => {
                 </DialogButton>
                 {installStatus === "installed" && (
                   <DialogButton
+                    {...{ "aria-label": "Theme Settings" }}
+                    onOKActionDescription="Theme Settings"
                     onClick={() => {
                       showModal(
                         <ThemeSettingsModalRoot

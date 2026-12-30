@@ -71,6 +71,9 @@ export function ThemeSettingsModalButtons({
     getStarredStatus();
   }, []);
 
+  const pinLabel = isPinned ? "Unpin Theme" : "Pin Theme";
+  const starLabel = isStarred ? "Unstar Theme" : "Star Theme";
+
   return (
     <>
       <Focusable className="CSSLoader_ThemeSettingsModal_ButtonsContainer">
@@ -85,6 +88,8 @@ export function ThemeSettingsModalButtons({
           </DialogButton>
         )}
         <DialogButton
+          {...{ "aria-label": pinLabel }}
+          onOKActionDescription={pinLabel}
           disabled={blurButtons}
           className="CSSLoader_ThemeSettingsModalHeader_DialogButton"
           onClick={() => {
@@ -103,6 +108,8 @@ export function ThemeSettingsModalButtons({
         </DialogButton>
         {starFetchLoaded && (
           <DialogButton
+            {...{ "aria-label": starLabel }}
+            onOKActionDescription={starLabel}
             disabled={blurButtons}
             className="CSSLoader_ThemeSettingsModalHeader_DialogButton"
             onClick={toggleStar}
@@ -111,6 +118,8 @@ export function ThemeSettingsModalButtons({
           </DialogButton>
         )}
         <DialogButton
+          {...{ "aria-label": "Delete Theme" }}
+          onOKActionDescription="Delete Theme"
           disabled={blurButtons}
           className="CSSLoader_ThemeSettingsModalHeader_DialogButton"
           onClick={() => {

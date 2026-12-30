@@ -40,6 +40,8 @@ export function FullscreenSingleThemeEntry({
       }
     : {};
 
+  const pinLabel = isPinned ? "Unpin Theme" : "Pin Theme";
+
   const updateButtonProps =
     updateStatus === "outdated"
       ? {
@@ -83,6 +85,8 @@ export function FullscreenSingleThemeEntry({
           />
         </Focusable>
         <DialogButton
+          {...{ "aria-label": pinLabel }}
+          onOKActionDescription={pinLabel}
           disabled={isInstalling}
           className="CSSLoader_FullTheme_DialogButton"
           onClick={() => {
@@ -100,6 +104,8 @@ export function FullscreenSingleThemeEntry({
           )}
         </DialogButton>
         <DialogButton
+          {...{ "aria-label": "Theme Settings" }}
+          onOKActionDescription="Theme Settings"
           disabled={isInstalling}
           className="CSSLoader_FullTheme_DialogButton"
           onClick={() => {

@@ -45,9 +45,9 @@ export const VariableSizeCard: FC<{
   }
   function imageURLCreator(): string {
     if (e?.images[0]?.id && e.images[0].id !== "MISSING") {
-      return `url(${apiUrl}/blobs/${e?.images[0].id})`;
+      return `${apiUrl}/blobs/${e?.images[0].id}`;
     } else {
-      return `url(https://upload.wikimedia.org/wikipedia/commons/thumb/8/81/Steam_Deck_logo_%28blue_background%29.svg/2048px-Steam_Deck_logo_%28blue_background%29.svg.png)`;
+      return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='100'%3E%3Crect width='160' height='100' fill='%231b2838'/%3E%3Ctext x='80' y='55' font-family='sans-serif' font-size='14' fill='%238f98a6' text-anchor='middle'%3ENo Image%3C/text%3E%3C/svg%3E";
     }
   }
 
@@ -80,7 +80,10 @@ export const VariableSizeCard: FC<{
           <div className={`CSSLoader_ThemeCard_ImageContainer`}>
             <img
               className="CSSLoader_ThemeCard_Image"
-              src={imageURLCreator().slice(4, -1)}
+              src={imageURLCreator()}
+              alt={`${e.displayName} screenshot`}
+              loading="lazy"
+              decoding="async"
               width={cardWidth[size]}
               height={(cardWidth[size] / 16) * 10}
             />
