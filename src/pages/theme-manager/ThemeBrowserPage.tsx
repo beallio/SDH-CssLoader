@@ -3,7 +3,7 @@ import {
   ComponentProps,
   FC,
   MutableRefObject,
-  memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -15,9 +15,8 @@ import { connectionError, fetchThemePage, logInWithShortToken } from "../../api"
 import { ThemeQueryRequest, ThemeQueryResponse } from "../../apiTypes";
 import { useCssLoaderState } from "../../state";
 import { BrowserSearchFields, VariableSizeCard, LoadMoreButton } from "../../components";
+import { themeInstallStatus } from "../../components/ThemeManager/BrowserItemCard";
 import { LoadStatus, StatusMessage } from "../../components/StatusMessage";
-
-const MemoizedVariableSizeCard = memo(VariableSizeCard);
 
 export const ThemeBrowserPage: FC = () => {
   const {
@@ -84,8 +83,14 @@ export function ThemeBrowser({
   prevSearchOpts: ThemeQueryRequest;
 }) {
   const { searchOpts, requiresAuth = false, prevSearchOptsVarName } = fields;
-  const { backendVersion, browserCardSize = 3, apiMeData, setGlobalState } =
-    useCssLoaderState();
+  const {
+    backendVersion,
+    browserCardSize = 3,
+    apiMeData,
+    apiUrl,
+    localThemeList,
+    setGlobalState,
+  } = useCssLoaderState();
   const account = requiresAuth ? apiMeData : undefined;
   const [status, setStatus] = useState<LoadStatus>(themeArr.total ? "ok" : "loading");
 
@@ -93,6 +98,12 @@ export function ThemeBrowser({
   const lastRequestOpts = useRef<ThemeQueryRequest>();
   const latestOpts = useRef(searchOpts);
   latestOpts.current = searchOpts;
+  // Stable, so typing in the search box does not re-render every card.
+  const saveSearch = useCallback(() => {
+    if (prevSearchOptsVarName) {
+      python.globalState!.setGlobalState(prevSearchOptsVarName, latestOpts.current);
+    }
+  }, [prevSearchOptsVarName]);
   const searchDebounce = useRef<ReturnType<typeof setTimeout>>();
 
   function cancelDebounce() {
@@ -188,14 +199,16 @@ export function ThemeBrowser({
         {themeArr.items
           .filter((e) => e.manifestVersion <= backendVersion)
           .map((e, i) => (
-            <MemoizedVariableSizeCard
+            <VariableSizeCard
+              key={e.id}
               refPassthrough={
                 i === indexToSnapTo ? endOfPageRef : i === 0 ? firstCardRef : undefined
               }
               data={e}
               cols={browserCardSize}
-              searchOpts={searchOpts}
-              prevSearchOptsVarName={prevSearchOptsVarName}
+              installStatus={themeInstallStatus(localThemeList, e)}
+              apiUrl={apiUrl}
+              beforeOpen={saveSearch}
             />
           ))}
       </Focusable>

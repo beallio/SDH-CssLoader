@@ -6,6 +6,7 @@ import { genericGET } from "../../api";
 import { PartialCSSThemeInfo, ThemeQueryResponse, UserInfo } from "../../apiTypes";
 import { LoadStatus, StatusMessage } from "../StatusMessage";
 import { VariableSizeCard } from "../ThemeManager";
+import { themeInstallStatus } from "../ThemeManager/BrowserItemCard";
 import { ThemeBrowserCardStyles } from "../Styles";
 import { SupporterIcon } from "../SupporterIcon";
 
@@ -35,7 +36,7 @@ function AuthorViewModal({
   authorData: UserInfo;
   closeModal: () => {};
 }) {
-  const { setGlobalState } = useCssLoaderState();
+  const { setGlobalState, localThemeList, apiUrl } = useCssLoaderState();
 
   const [status, setStatus] = useState<LoadStatus>("loading");
   const [themes, setThemes] = useState<PartialCSSThemeInfo[]>([]);
@@ -112,6 +113,9 @@ function AuthorViewModal({
             {themes.map((e, i) => {
               return (
                 <VariableSizeCard
+                  key={e.id}
+                  installStatus={themeInstallStatus(localThemeList, e)}
+                  apiUrl={apiUrl}
                   onClick={() => {
                     setGlobalState("currentExpandedTheme", e);
                     closeModal();
