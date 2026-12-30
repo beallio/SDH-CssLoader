@@ -1,18 +1,20 @@
-import { DialogButton, DialogCheckbox, Focusable, PanelSection } from "@decky/ui";
+import { DialogButton, DialogCheckbox, Focusable, PanelSection, showModal } from "@decky/ui";
+import { AddThemeModal } from "../../components/Modals/AddThemeModal";
 import { useCssLoaderState } from "../../state";
 import { useEffect, useMemo, useState } from "react";
 import { Flags, Theme } from "../../ThemeTypes";
 import { FullscreenSingleThemeEntry } from "../../components/ThemeSettings/FullscreenSingleThemeEntry";
 import { ThemeErrorCard } from "../../components/ThemeErrorCard";
-import { installTheme } from "../../api";
+import { updateTheme } from "../../api";
 import * as python from "../../python";
 import { DeleteMenu } from "../../components/ThemeSettings/DeleteMenu";
 import { UpdateAllThemesButton } from "../../components/ThemeSettings/UpdateAllThemesButton";
 
 export function ThemeSettings() {
-  const { localThemeList, unpinnedThemes, themeErrors } = useCssLoaderState();
+  const { localThemeList, unpinnedThemes, themeErrors, isInstalling: globalInstall } = useCssLoaderState();
 
-  const [isInstalling, setInstalling] = useState(false);
+  const [localInstall, setInstalling] = useState(false);
+  const isInstalling = globalInstall || localInstall;
   const [mode, setMode] = useState<"view" | "delete">("view");
 
   // The list is otherwise filled only when the Quick Access panel or theme browser mounts.
@@ -38,7 +40,7 @@ export function ThemeSettings() {
     setInstalling(true);
     const unpinned = unpinnedThemes.includes(e.id);
     // Remove duplicate theme from unpinned list.
-    if ((await installTheme(e.id)) && unpinned) python.pinTheme(e.id);
+    if ((await updateTheme(e.id)) && unpinned) python.pinTheme(e.id);
     setInstalling(false);
   }
 
@@ -81,13 +83,17 @@ export function ThemeSettings() {
       <PanelSection title="Installed Themes">
         <Focusable className="CSSLoader_InstalledThemes_Container">
           <Focusable className="CSSLoader_InstalledThemes_ButtonsContainer">
+            <DialogButton disabled={isInstalling} onClick={() => showModal(<AddThemeModal />)}>
+              Add Theme
+            </DialogButton>
             <DialogButton
               className="CSSLoader_InstalledThemes_ModeButton"
+              disabled={isInstalling}
               onClick={() => (mode === "delete" ? setMode("view") : setMode("delete"))}
             >
               {mode === "delete" ? "Go Back" : "Delete Themes"}
             </DialogButton>
-            <UpdateAllThemesButton handleUpdate={handleUpdate} />
+            <UpdateAllThemesButton disabled={isInstalling} handleUpdate={handleUpdate} />
           </Focusable>
           {mode === "view" && (
             <>

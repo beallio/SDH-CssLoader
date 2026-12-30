@@ -179,6 +179,7 @@ impl Patch {
 #[derive(Clone, Debug)]
 pub struct Theme {
     pub theme_path: PathBuf,
+    pub source: Option<Value>,
     pub config_path: PathBuf,
     pub name: String,
     pub display_name: Option<String>,
@@ -234,6 +235,15 @@ impl Theme {
         };
         let mut theme = Self {
             theme_path: theme_path.to_path_buf(),
+            source: fs::read(theme_path.join("cssloader_source.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .filter(|source| {
+                    matches!(source["kind"].as_str(), Some("link" | "zip" | "store"))
+                        && ["location", "id", "label", "version"]
+                            .iter()
+                            .all(|key| source[*key].is_string())
+                }),
             config_path: config_path.to_path_buf(),
             name: String::new(),
             display_name: None,
@@ -418,13 +428,17 @@ impl Theme {
 
     pub fn to_dict(&self) -> Value {
         let dependencies = dependency_names(&self.dependencies);
-        json!({
+        let mut data = json!({
             "id": self.id, "name": self.name, "display_name": self.get_display_name(),
             "version": self.version, "author": self.author, "enabled": self.enabled,
             "patches": self.patches.iter().map(Patch::to_dict).collect::<Vec<_>>(),
             "bundled": self.bundled, "require": self.require, "dependencies": dependencies,
             "flags": self.flags, "created": self.created, "modified": self.modified
-        })
+        });
+        if let Some(source) = &self.source {
+            data["source"] = source.clone();
+        }
+        data
     }
 
     pub fn config_value(&self) -> Value {
@@ -711,6 +725,7 @@ fn expand_tabs_inner(
     mapping: &IndexMap<String, Vec<String>>,
     stack: &mut Vec<String>,
     result: &mut Vec<String>,
+    visited: &mut usize,
 ) -> Result<(), String> {
     let actual = if tabs.is_empty() {
         theme_tabs.get("default").map(Vec::as_slice).unwrap_or(&[])
@@ -718,7 +733,14 @@ fn expand_tabs_inner(
         tabs
     };
     for tab in actual {
+        *visited += 1;
+        if *visited > 10_000 {
+            return Err("Too many tab names".into());
+        }
         if let Some(children) = theme_tabs.get(tab).or_else(|| mapping.get(tab)) {
+            if stack.len() >= 32 {
+                return Err("Tab aliases are nested too deeply".into());
+            }
             if stack.contains(tab) {
                 return Err(format!(
                     "Cyclic tab alias: {}",
@@ -731,7 +753,7 @@ fn expand_tabs_inner(
                 ));
             }
             stack.push(tab.clone());
-            expand_tabs_inner(children, theme_tabs, mapping, stack, result)?;
+            expand_tabs_inner(children, theme_tabs, mapping, stack, result, visited)?;
             stack.pop();
         } else {
             result.push(tab.clone());
@@ -746,7 +768,8 @@ pub fn expand_tabs(
     mapping: &IndexMap<String, Vec<String>>,
 ) -> Result<Vec<String>, String> {
     let mut result = Vec::new();
-    expand_tabs_inner(tabs, theme_tabs, mapping, &mut Vec::new(), &mut result)?;
+    let mut stack = Vec::new();
+    expand_tabs_inner(tabs, theme_tabs, mapping, &mut stack, &mut result, &mut 0)?;
     Ok(result)
 }
 
@@ -1241,6 +1264,23 @@ mod tests {
             .classes;
         assert!(!forced_beta.contains_key("plain100"));
         assert_eq!(forced_beta["plain20"], "s");
+    }
+
+    #[test]
+    fn limits_nested_and_empty_tab_aliases() {
+        let aliases: IndexMap<String, Vec<String>> = (0..33)
+            .map(|i| (i.to_string(), vec![(i + 1).to_string()]))
+            .collect();
+        let expand = |tabs: &[String]| expand_tabs(tabs, &IndexMap::new(), &aliases);
+        assert_eq!(expand(&["1".into()]).unwrap(), vec!["33".to_owned()]);
+        assert!(expand(&["0".into()]).is_err());
+
+        let empty: IndexMap<String, Vec<String>> =
+            IndexMap::from([("empty".to_owned(), Vec::new())]);
+        let tabs = vec!["empty".into(); 10_001];
+        let result = expand_tabs(&tabs[..10_000], &empty, &aliases).unwrap();
+        assert!(result.is_empty());
+        assert!(expand_tabs(&tabs, &empty, &aliases).is_err());
     }
 
     #[test]

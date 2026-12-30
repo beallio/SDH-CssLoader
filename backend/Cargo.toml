@@ -19,6 +19,7 @@ indexmap = "2"
 log = "0.4"
 notify = "8"
 regex = "1"
+ring = "0.17"
 fancy-regex = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

@@ -4,6 +4,11 @@ async fn main() -> std::io::Result<()> {
 
     decky_plugin::Plugin::new()
         .method("fetch_theme_path", |c, a| rpc(c, a, "fetch_theme_path"))
+        .method("get_home_path", |c, a| rpc(c, a, "get_home_path"))
+        .method("prepare_theme", |c, a| rpc(c, a, "prepare_theme"))
+        .method("commit_theme", |c, a| rpc(c, a, "commit_theme"))
+        .method("discard_theme", |c, a| rpc(c, a, "discard_theme"))
+        .method("fetch_store", |c, a| rpc(c, a, "fetch_store"))
         .method("get_last_load_errors", |c, a| {
             rpc(c, a, "get_last_load_errors")
         })
@@ -31,6 +36,7 @@ async fn main() -> std::io::Result<()> {
         .method("download_theme_from_url", |c, a| {
             rpc(c, a, "download_theme_from_url")
         })
+        .method("import_image", |c, a| rpc(c, a, "import_image"))
         .method("delete_theme", |c, a| rpc(c, a, "delete_theme"))
         .method("store_read", |c, a| rpc(c, a, "store_read"))
         .method("store_write", |c, a| rpc(c, a, "store_write"))

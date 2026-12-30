@@ -9,7 +9,7 @@ import {
   logInWithShortToken,
   refreshToken,
   toggleStar as apiToggleStar,
-  installTheme,
+  updateTheme,
 } from "../../../api";
 import { useState, useEffect } from "react";
 
@@ -54,7 +54,7 @@ export function ThemeSettingsModalButtons({
   }
 
   async function getStarredStatus() {
-    if (themeData && apiShortToken) {
+    if (!themeData.source && apiShortToken) {
       if (!apiFullToken) {
         await logInWithShortToken();
       }
@@ -76,12 +76,20 @@ export function ThemeSettingsModalButtons({
 
   return (
     <>
+      {themeData.source && (
+        <span
+          className="CSSLoader_ThemeSettingsModal_Subtitle"
+          style={{ alignSelf: "center", overflowWrap: "anywhere", margin: "0 0.5em" }}
+        >
+          Source: {themeData.source.label}
+        </span>
+      )}
       <Focusable className="CSSLoader_ThemeSettingsModal_ButtonsContainer">
         {updateStatus === "outdated" && (
           <DialogButton
             disabled={blurButtons}
             className="CSSLoader_ThemeSettingsModalHeader_DialogButton CSSLoader_ThemeSettingsModal_UpdateButton"
-            onClick={() => installTheme(themeData.id)}
+            onClick={() => updateTheme(themeData.id)}
           >
             <FaDownload className="CSSLoader_ThemeSettingsModal_IconTranslate" />
             <span className="CSSLoader_ThemeSettingsModal_UpdateText">Update</span>
@@ -106,7 +114,7 @@ export function ThemeSettingsModalButtons({
             <FaEyeSlash className="CSSLoader_ThemeSettingsModal_IconTranslate" />
           )}
         </DialogButton>
-        {starFetchLoaded && (
+        {!themeData.source && starFetchLoaded && (
           <DialogButton
             {...{ "aria-label": starLabel }}
             onOKActionDescription={starLabel}

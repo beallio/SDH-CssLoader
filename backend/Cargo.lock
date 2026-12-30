@@ -252,6 +252,7 @@ dependencies = [
  "notify",
  "regex",
  "reqwest",
+ "ring",
  "rustls",
  "serde_json",
  "tempfile",

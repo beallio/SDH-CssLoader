@@ -7,7 +7,7 @@ import {
   ThemeQueryRequest,
   ThemeQueryResponse,
 } from "../apiTypes";
-import { Theme, ThemeError, UpdateStatus } from "../ThemeTypes";
+import { CustomStore, Theme, ThemeError, UpdateStatus } from "../ThemeTypes";
 
 interface PublicCssLoaderState {
   // Browse Page
@@ -53,6 +53,9 @@ interface PublicCssLoaderState {
   backendVersion: number;
   hiddenMotd: string;
   showQamUpdateRow: boolean;
+  customStores: CustomStore[];
+  selectedStoreUrl: string;
+  warnUnreviewed: boolean;
 }
 
 interface PublicCssLoaderContext extends PublicCssLoaderState {
@@ -147,6 +150,9 @@ export class CssLoaderState {
   private hiddenMotd: string = "";
   private unminifyModeOn: boolean = false;
   private showQamUpdateRow: boolean = true;
+  private customStores: CustomStore[] = [];
+  private selectedStoreUrl: string = "";
+  private warnUnreviewed: boolean = true;
 
   // You can listen to this eventBus' 'stateUpdate' event and use that to trigger a useState or other function that causes a re-render
   public eventBus = new EventTarget();
@@ -170,6 +176,9 @@ export class CssLoaderState {
       hiddenMotd: this.hiddenMotd,
       unminifyModeOn: this.unminifyModeOn,
       showQamUpdateRow: this.showQamUpdateRow,
+      customStores: this.customStores,
+      selectedStoreUrl: this.selectedStoreUrl,
+      warnUnreviewed: this.warnUnreviewed,
 
       navPatchInstance: this.navPatchInstance,
       currentExpandedTheme: this.currentExpandedTheme,

@@ -30,30 +30,35 @@ export const PatchComponent: VFC<{
     }
     switch (data.type) {
       case "image-picker":
-        // This makes things compatible with people using HoloISO or who don't have the user /deck/
-        function getRootPath() {
-          python.resolve(python.fetchThemePath(), (path: string) => pickImage(path));
-        }
-        // These have to
-        async function pickImage(rootPath: string) {
-          // FileSelectionType is an ambient const enum, which per-file transpilers cannot inline.
-          const res = await openFilePicker(0 satisfies FileSelectionType.FILE, rootPath, true);
-          if (!res.path.includes(rootPath)) {
-            python.toast("Invalid File", "Images must be within themes folder");
+        async function pickImage() {
+          const root = await python.fetchThemePath();
+          if (!root.success) {
+            python.toast("Couldn't use picture", root.result);
             return;
           }
-          if (!/\.(jpg|jpeg|png|webp|avif|gif|svg)$/.test(res.path)) {
-            python.toast("Invalid File", "Must be an image file");
+          const res = await openFilePicker(
+            // FileSelectionType is an ambient const enum, which per-file transpilers cannot inline.
+            0 satisfies FileSelectionType.FILE,
+            root.result,
+            true,
+            true,
+            undefined,
+            ["jpg", "jpeg", "png", "webp", "avif", "gif", "svg"]
+          ).catch(() => undefined);
+          if (!res) return;
+
+          const image = await python.importImage(res.path);
+          if (!image.success) {
+            python.toast("Couldn't use picture", image.result);
             return;
           }
-          const relativePath = res.path.split(`${rootPath}/`)[1];
-          setComponentAndReload(relativePath);
+          await setComponentAndReload(image.result);
         }
         return (
           <PanelSectionRow>
             <ButtonItem
               bottomSeparator={bottomSeparatorValue}
-              onClick={() => getRootPath()}
+              onClick={pickImage}
               layout="below"
             >
               <div style={{ display: "flex", alignItems: "center" }}>

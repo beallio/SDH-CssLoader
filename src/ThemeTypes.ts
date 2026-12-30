@@ -1,5 +1,43 @@
 import { MinimalCSSThemeInfo } from "./apiTypes";
 
+export interface ThemeSource {
+  kind: "link" | "zip" | "store";
+  location: string;
+  id: string;
+  version: string;
+  label: string;
+}
+
+export interface PreparedTheme {
+  token: string;
+  name: string;
+  display_name: string;
+  author: string;
+  version: string;
+  source: ThemeSource;
+  missing_dependencies: string[];
+  replaces: null | { name: string; version: string; source: ThemeSource | null };
+}
+
+export interface CustomStore {
+  url: string;
+  name: string;
+}
+
+export interface CustomStoreTheme {
+  id: string;
+  name: string;
+  author: string;
+  version: string;
+  manifest_version: number;
+  image: string;
+}
+
+export interface CustomStoreIndex {
+  name: string;
+  themes: CustomStoreTheme[];
+}
+
 export interface Theme {
   id: string;
   enabled: boolean; // used to be called checked
@@ -12,6 +50,7 @@ export interface Theme {
   patches: Patch[];
   dependencies: string[];
   flags: Flags[];
+  source?: ThemeSource;
 }
 
 export interface ThemePatchComponent {
@@ -51,6 +90,41 @@ const isStringList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 const hasStrings = (value: Fields, keys: string[]) => keys.every((key) => typeof value[key] === "string");
 
+export function isThemeSource(value: unknown): value is ThemeSource {
+  return (
+    isFields(value) &&
+    (value.kind === "link" || value.kind === "zip" || value.kind === "store") &&
+    hasStrings(value, ["location", "id", "version", "label"])
+  );
+}
+
+export function isPreparedTheme(value: unknown): value is PreparedTheme {
+  return (
+    isFields(value) &&
+    hasStrings(value, ["token", "name", "display_name", "author", "version"]) &&
+    isThemeSource(value.source) &&
+    isStringList(value.missing_dependencies) &&
+    (value.replaces === null ||
+      (isFields(value.replaces) &&
+        hasStrings(value.replaces, ["name", "version"]) &&
+        (value.replaces.source === null || isThemeSource(value.replaces.source))))
+  );
+}
+
+export function isCustomStoreIndex(value: unknown): value is CustomStoreIndex {
+  return (
+    isFields(value) &&
+    typeof value.name === "string" &&
+    Array.isArray(value.themes) &&
+    value.themes.every(
+      (theme) =>
+        isFields(theme) &&
+        hasStrings(theme, ["id", "name", "author", "version", "image"]) &&
+        typeof theme.manifest_version === "number"
+    )
+  );
+}
+
 function isPatch(value: unknown): value is Patch {
   return (
     isFields(value) &&
@@ -72,7 +146,8 @@ export function isTheme(value: unknown): value is Theme {
     Array.isArray(value.patches) &&
     value.patches.every(isPatch) &&
     isStringList(value.dependencies) &&
-    isStringList(value.flags)
+    isStringList(value.flags) &&
+    (!("source" in value) || isThemeSource(value.source))
   );
 }
 

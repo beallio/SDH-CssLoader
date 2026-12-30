@@ -103,6 +103,11 @@ export default definePlugin(() => {
   python.setStateClass(state);
   api.setStateClass(state);
 
+  const stores = python.readCustomStores();
+  python.resolve(python.storeRead("warnUnreviewed"), (value: string) => {
+    state.setGlobalState("warnUnreviewed", parseBooleanSetting(value, true));
+  });
+
   python.resolve(python.getThemes(), async (allThemes: Theme[]) => {
     // Set selectedPreset
     state.setGlobalState(
@@ -111,7 +116,7 @@ export default definePlugin(() => {
     );
 
     // Check for updates, and schedule a check 24 hours from now
-    bulkThemeUpdateCheck(allThemes).then((data) => {
+    bulkThemeUpdateCheck(allThemes, await stores).then((data) => {
       state.setGlobalState("updateStatuses", data);
     });
     python.scheduleCheckForUpdates();
