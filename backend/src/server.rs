@@ -15,6 +15,7 @@ const ALLOWED: &[&str] = &[
     "get_backend_version",
     "dummy_function",
     "fetch_class_mappings",
+    "get_mapping_status",
     "is_standalone",
     "set_theme_state",
     "set_patch_of_theme",

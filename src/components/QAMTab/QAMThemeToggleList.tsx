@@ -26,16 +26,7 @@ export function QAMThemeToggleList() {
           align-items: stretch;
           width: 100%;
         }
-        /* PRE Aug 18th Beta */
-        .CSSLoader_QAM_CollapseButton_Container > div > div > div > button {
-          height: 10px !important;
-        }
-        /* POST Aug 18th Beta */
-        .CSSLoader_QAM_CollapseButton_Container > div > div > div > div > button {
-          height: 10px !important;
-        }
-        /* May 16 2026 Patch */
-        .CSSLoader_QAM_CollapseButton_Container > div > div > div > div > div > button {
+        .CSSLoader_QAM_CollapseButton_Container button {
           height: 10px !important;
         }
         `}

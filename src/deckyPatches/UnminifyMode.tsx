@@ -1,5 +1,6 @@
+import { toast } from "../python";
 import { classHashMap, initializeClassHashMap } from "./ClassHashMap";
-import { getRootElements } from "./SteamTabElementsFinder";
+import { getRootDocuments } from "./SteamTabElementsFinder";
 
 export function unminifyElement(element: Element) {
   if (element.classList.length === 0) return;
@@ -11,53 +12,54 @@ export function unminifyElement(element: Element) {
 
 export function recursivelyUnminifyElement(element: Element) {
   unminifyElement(element);
-  Array.from(element.children).forEach(recursivelyUnminifyElement);
+  for (const child of element.children) recursivelyUnminifyElement(child);
 }
 
-export function initialUnminification(rootElement: any) {
-  const allElements = rootElement.ownerDocument.all as HTMLAllCollection;
-  Array.from(allElements).forEach(unminifyElement);
-}
+const mutationObservers = new Map<Document, MutationObserver>();
 
-var mutationObservers: MutationObserver[] = [];
-
-export function disconnectMutationObservers() {
-  mutationObservers.forEach((observer) => observer.disconnect());
-  mutationObservers = [];
+function isElement(node: Node): node is Element {
+  return node.nodeType === Node.ELEMENT_NODE;
 }
 
 export function mutationObserverCallback(mutations: MutationRecord[]) {
   mutations.forEach((mutation) => {
-    if (mutation.type === "childList" && mutation.addedNodes.length > 0) {
-      mutation.addedNodes.forEach((node) => {
-        recursivelyUnminifyElement(node as Element);
-      });
-    }
-    if (mutation.type === "attributes" && mutation.attributeName === "class") {
-      unminifyElement(mutation.target as HTMLElement);
+    if (mutation.type === "childList") {
+      for (const node of mutation.addedNodes) {
+        if (isElement(node)) recursivelyUnminifyElement(node);
+      }
+    } else if (mutation.attributeName === "class" && isElement(mutation.target)) {
+      unminifyElement(mutation.target);
     }
   });
 }
 
-export function setUpMutationObserver(rootElement: any) {
-  const mutationObserver = new MutationObserver(mutationObserverCallback);
-  mutationObserver.observe(rootElement.ownerDocument.documentElement, {
-    attributes: true,
-    attributeFilter: ["class"],
-    childList: true,
-    subtree: true,
-  });
-  mutationObservers.push(mutationObserver);
-}
-
-export function enableUnminifyMode() {
-  if (mutationObservers.length > 0) disconnectMutationObservers();
-  initializeClassHashMap();
-  const roots = getRootElements();
-  roots.forEach(initialUnminification);
-  roots.forEach(setUpMutationObserver);
+export function enableUnminifyMode(): boolean {
+  const documents = getRootDocuments();
+  for (const [doc, observer] of mutationObservers) {
+    if (documents.has(doc)) continue;
+    observer.disconnect();
+    mutationObservers.delete(doc);
+  }
+  if (!documents.size) {
+    toast("CSS Loader", "Could not enable Unminify Mode: no Steam UI root was found.");
+    return false;
+  }
+  if (!mutationObservers.size) initializeClassHashMap();
+  for (const doc of documents) {
+    if (mutationObservers.has(doc)) continue;
+    for (const element of doc.getElementsByTagName("*")) unminifyElement(element);
+    const observer = new MutationObserver(mutationObserverCallback);
+    observer.observe(doc.documentElement, {
+      attributeFilter: ["class"],
+      childList: true,
+      subtree: true,
+    });
+    mutationObservers.set(doc, observer);
+  }
+  return true;
 }
 
 export function disableUnminifyMode() {
-  disconnectMutationObservers();
+  for (const observer of mutationObservers.values()) observer.disconnect();
+  mutationObservers.clear();
 }

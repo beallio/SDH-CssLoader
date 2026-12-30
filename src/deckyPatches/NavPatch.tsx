@@ -2,46 +2,45 @@ import { replacePatch } from "@decky/ui";
 import { NavController } from "./NavControllerFinder";
 import { globalState, toast, storeWrite } from "../python";
 
+interface NavNode {
+  m_rgChildren: { FindFocusableNode(context: unknown): { m_element: HTMLElement } | null }[];
+}
+
 export function enableNavPatch(shouldToast: boolean = false) {
-  const setGlobalState = globalState!.setGlobalState.bind(globalState);
-  const { navPatchInstance } = globalState!.getPublicState();
-  // Don't patch twice
-  if (navPatchInstance) return;
+  if (!NavController) {
+    toast("CSS Loader", "Could not enable Nav Patch: Steam's navigation controller was not found.");
+    return false;
+  }
+  if (globalState!.getPublicState().navPatchInstance) return true;
   const patch = replacePatch(
     NavController.prototype,
     "FindNextFocusableChildInDirection",
-    function (args) {
-      const e = args[0];
-      const t = args[1];
-      const r = args[2];
-      let n = t == 1 ? 1 : -1;
-      // @ts-ignore
-      for (let t = e + n; t >= 0 && t < this.m_rgChildren.length; t += n) {
-        // @ts-ignore
-        const e = this.m_rgChildren[t].FindFocusableNode(r);
-        if (e && window.getComputedStyle(e.m_element).display !== "none") return e;
+    function (this: NavNode, [index, direction, context]) {
+      const step = direction == 1 ? 1 : -1;
+      for (let i = index + step; i >= 0 && i < this.m_rgChildren.length; i += step) {
+        const node = this.m_rgChildren[i].FindFocusableNode(context);
+        const element = node?.m_element;
+        if (element && (element.checkVisibility?.() ?? element.offsetParent !== null)) return node;
       }
       return null;
     }
   );
-  setGlobalState("navPatchInstance", patch);
+  globalState!.setGlobalState("navPatchInstance", patch);
   shouldToast && toast("CSS Loader", "Nav Patch Enabled");
-  return;
+  return true;
 }
 
 export function disableNavPatch(shouldToast: boolean = false) {
-  const setGlobalState = globalState!.setGlobalState.bind(globalState);
   const { navPatchInstance } = globalState!.getPublicState();
-  // Don't unpatch something that doesn't exist
-  // Probably the closest thing JS can get to null dereference
   if (!navPatchInstance) return;
   navPatchInstance.unpatch();
-  setGlobalState("navPatchInstance", undefined);
+  globalState!.setGlobalState("navPatchInstance", undefined);
   shouldToast && toast("CSS Loader", "Nav Patch Disabled");
-  return;
 }
 
 export function setNavPatch(value: boolean, shouldToast: boolean = false) {
-  value ? enableNavPatch(shouldToast) : disableNavPatch(shouldToast);
+  if (value && !enableNavPatch(shouldToast)) return false;
+  if (!value) disableNavPatch(shouldToast);
   storeWrite("enableNavPatch", value + "");
+  return true;
 }

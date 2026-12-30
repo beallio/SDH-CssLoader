@@ -132,6 +132,7 @@ export function ThemeBrowser({
       {searchFields}
       {/* I wrap everything in a Focusable, because that ensures that the dpad/stick navigation works correctly */}
       <Focusable
+        className={`CSSLoader_ThemeCard_Grid_${browserCardSize}`}
         style={{
           display: "flex",
           flexWrap: "wrap",

@@ -1,4 +1,4 @@
-import { DropdownItem, Focusable, ToggleField } from "@decky/ui";
+import { DialogButton, DropdownItem, Field, Focusable, ToggleField } from "@decky/ui";
 import { useMemo, useState, useEffect } from "react";
 import { useCssLoaderState } from "../../state";
 import { toast } from "../../python";
@@ -11,6 +11,8 @@ import {
   toggleWatchState,
   getBetaTranslationsState,
   getMappingsFormat,
+  getMappingStatus,
+  type MappingStatus,
   fetchClassMappings,
 } from "../../backend/pythonMethods/pluginSettingsMethods";
 import { booleanStoreWrite, stringStoreWrite } from "../../backend/pythonMethods/storeUtils";
@@ -22,6 +24,10 @@ export function PluginSettings() {
   const [watchOn, setWatchOn] = useState<boolean>(false);
   const [betaTranslationsOn, setBetaTranslationsOn] = useState<string>("-1");
   const [mappingsFormat, setMappingsFormat] = useState("2.1");
+  const [mappingStatus, setMappingStatus] = useState<MappingStatus | null>();
+  const [refreshing, setRefreshing] = useState(false);
+  // ToggleField keeps its own checked state; remounting is the only way to undo a failed switch.
+  const [failedToggles, setFailedToggles] = useState(0);
 
   const navPatchEnabled = useMemo(() => !!navPatchInstance, [navPatchInstance]);
 
@@ -47,15 +53,18 @@ export function PluginSettings() {
     void fetchWatchState();
     void fetchBetaTranslationsState();
     void getMappingsFormat().then(setMappingsFormat);
+    void getMappingStatus().then(setMappingStatus);
   }, []);
 
   function setUnminify(enabled: boolean) {
-    setGlobalState("unminifyModeOn", enabled);
-    if (enabled) {
-      enableUnminifyMode();
-      return;
-    }
-    disableUnminifyMode();
+    if (!enabled) disableUnminifyMode();
+    const on = enabled && enableUnminifyMode();
+    setGlobalState("unminifyModeOn", on);
+    if (on !== enabled) setFailedToggles((n) => n + 1);
+  }
+
+  function setNav(enabled: boolean) {
+    if (!setNavPatch(enabled, true)) setFailedToggles((n) => n + 1);
   }
 
   async function setWatch(enabled: boolean) {
@@ -81,16 +90,29 @@ export function PluginSettings() {
     }
   }
 
+  async function refreshMappings(manual = false) {
+    setRefreshing(true);
+    try {
+      const { success, message } = await fetchClassMappings();
+      if (manual || !success) {
+        toast(success ? "Mappings refreshed" : "Mapping refresh failed", message);
+      }
+      setMappingStatus(await getMappingStatus());
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   async function setBetaTranslations(value: string) {
     await stringStoreWrite("beta_translations", value);
-    await fetchClassMappings();
     await fetchBetaTranslationsState();
+    await refreshMappings();
   }
 
   async function changeMappingsFormat(value: string) {
     await stringStoreWrite("mappings_format", value);
     setMappingsFormat(await getMappingsFormat());
-    await fetchClassMappings();
+    await refreshMappings();
   }
 
   return (
@@ -103,8 +125,9 @@ export function PluginSettings() {
             { data: "1", label: "Force Beta" },
           ]}
           selectedOption={betaTranslationsOn}
-          label="SteamOS Branch"
-          description="Choose the version of SteamOS you are on. This allows us to provide the correct translations for your system."
+          disabled={refreshing}
+          label="Steam client branch"
+          description="Choose the Steam client branch used to match class mappings."
           onChange={(data) => setBetaTranslations(data.data)}
         />
       </Focusable>
@@ -115,11 +138,33 @@ export function PluginSettings() {
             { data: "2.2", label: "2.2 versioned" },
           ]}
           selectedOption={mappingsFormat}
+          disabled={refreshing}
           label="Mapping format"
           description="Versioned mappings match your Steam client build and fall back to the 2.1 lists if unavailable."
           onChange={(data) => changeMappingsFormat(data.data)}
         />
       </Focusable>
+      <Field
+        label="Active mappings"
+        description={
+          mappingStatus === undefined ? "Loading…" : !mappingStatus ? "Status unavailable" : (
+            <>
+              {mappingStatus.format ?? "None"}
+              {mappingStatus.version && ` · Steam build ${mappingStatus.version}`}
+              {mappingStatus.fallback && " · Fallback"}
+              {mappingStatus.cached && " · Cached"}
+              <br />
+              Last successful fetch: {mappingStatus.last_fetch === null
+                ? "Not yet this session"
+                : new Date(mappingStatus.last_fetch * 1000).toLocaleString()}
+            </>
+          )
+        }
+      >
+        <DialogButton disabled={refreshing} onClick={() => refreshMappings(true)}>
+          {refreshing ? "Refreshing…" : "Refresh mappings"}
+        </DialogButton>
+      </Field>
       <Focusable>
         <ToggleField
           checked={serverOn}
@@ -132,10 +177,11 @@ export function PluginSettings() {
       </Focusable>
       <Focusable>
         <ToggleField
+          key={`nav-${failedToggles}`}
           checked={navPatchEnabled}
           label="Enable Nav Patch"
           description="Fixes issues with themes that attempt to hide elements of the UI"
-          onChange={(value) => setNavPatch(value, true)}
+          onChange={setNav}
         />
       </Focusable>
       <Focusable>
@@ -148,6 +194,7 @@ export function PluginSettings() {
       </Focusable>
       <Focusable>
         <ToggleField
+          key={`unminify-${failedToggles}`}
           checked={unminifyModeOn}
           label="Unminify Mode"
           description="Adds unminified classnames to devtools view, resets on steam client restart"

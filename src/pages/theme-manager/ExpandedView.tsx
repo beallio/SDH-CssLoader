@@ -167,11 +167,11 @@ export const ExpandedViewPage: VFC = () => {
             imageCarouselEntryWidth,
           }}
         />
-        <Focusable className="top-offset padding-horiz-1 gap-1 flex bg-storeBg justify-between">
+        <Focusable className="CSSLoader_top-offset CSSLoader_padding-horiz-1 CSSLoader_gap-1 CSSLoader_flex CSSLoader_bg-storeBg CSSLoader_justify-between">
           <ScrollPanelGroup
             // @ts-ignore
             focusable={false}
-            className="flex blurry-valve-footer-offset"
+            className="CSSLoader_flex CSSLoader_blurry-valve-footer-offset"
             // onCancelButton doesn't work here
             onCancelActionDescription="Back"
             onButtonDown={(evt: any) => {
@@ -182,15 +182,15 @@ export const ExpandedViewPage: VFC = () => {
             }}
           >
             {/* Img + Info */}
-            <Focusable className="flex-col theme-data-container">
+            <Focusable className="CSSLoader_flex-col CSSLoader_theme-data-container">
               {/* Images */}
-              <Focusable className="flex image-area-container">
+              <Focusable className="CSSLoader_flex CSSLoader_image-area-container">
                 {/* Vertical Image Carousel */}
                 {fullThemeData.images.length > 1 && (
                   <ScrollPanelGroup
                     // @ts-ignore
                     focusable={false}
-                    className="image-carousel-container"
+                    className="CSSLoader_image-carousel-container"
                   >
                     {fullThemeData.images.map((e, id) => {
                       return (
@@ -198,7 +198,7 @@ export const ExpandedViewPage: VFC = () => {
                           onFocus={() => {
                             setFocusedImage(id);
                           }}
-                          className="image-carousel-entry"
+                          className="CSSLoader_image-carousel-entry"
                           focusWithinClassName="gpfocuswithin"
                           onActivate={() => {}}
                         >
@@ -216,7 +216,7 @@ export const ExpandedViewPage: VFC = () => {
 
                 {/* Selected Image Display */}
                 <Focusable
-                  className="selected-image"
+                  className="CSSLoader_selected-image"
                   focusWithinClassName="gpfocuswithin"
                   onActivate={() => {}}
                 >
@@ -231,8 +231,8 @@ export const ExpandedViewPage: VFC = () => {
                     }
                   />
                   {fullThemeData.images.length > 1 && (
-                    <div className="image-number-container">
-                      <span className="bold">
+                    <div className="CSSLoader_image-number-container">
+                      <span className="CSSLoader_bold">
                         {focusedImage + 1}/{fullThemeData.images.length}
                       </span>
                     </div>
@@ -240,14 +240,14 @@ export const ExpandedViewPage: VFC = () => {
                 </Focusable>
               </Focusable>
 
-              <Focusable className="flex flex-col gap-1/4 title-container justify-between">
+              <Focusable className="CSSLoader_flex-col CSSLoader_gap-1/4 CSSLoader_title-container CSSLoader_justify-between">
                 {/* Info */}
-                <div className="flex flex-col gap-1/4">
-                  <div className="flex gap-1/2 items-center">
-                    <span className="name-text">{fullThemeData.displayName}</span>
-                    <span className="bold text-lg">{fullThemeData.version}</span>
+                <div className="CSSLoader_flex-col CSSLoader_gap-1/4">
+                  <div className="CSSLoader_flex CSSLoader_gap-1/2 CSSLoader_items-center">
+                    <span className="CSSLoader_name-text">{fullThemeData.displayName}</span>
+                    <span className="CSSLoader_bold CSSLoader_text-lg">{fullThemeData.version}</span>
                   </div>
-                  <div className="flex gap-1/4 gray-text font-sm">
+                  <div className="CSSLoader_flex CSSLoader_gap-1/4 CSSLoader_gray-text">
                     <Focusable
                       onOKActionDescription="View Profile"
                       focusClassName="gpfocuswithin"
@@ -255,7 +255,7 @@ export const ExpandedViewPage: VFC = () => {
                         showModal(<AuthorViewModalRoot authorData={fullThemeData.author} />);
                       }}
                     >
-                      By <span className="blue-text">{fullThemeData.specifiedAuthor}</span>
+                      By <span className="CSSLoader_blue-text">{fullThemeData.specifiedAuthor}</span>
                     </Focusable>
                     <span>Last Updated {new Date(fullThemeData.updated).toLocaleDateString()}</span>
                   </div>
@@ -263,11 +263,11 @@ export const ExpandedViewPage: VFC = () => {
                 {/* Description */}
                 <Focusable
                   focusWithinClassName="gpfocuswihtin"
-                  className="flex-col gap-1/4"
+                  className="CSSLoader_flex-col CSSLoader_gap-1/4"
                   onActivate={() => {}}
                 >
-                  <span className="bold">Description</span>
-                  <span className={fullThemeData?.description?.length > 400 ? "text-sm" : ""}>
+                  <span className="CSSLoader_bold">Description</span>
+                  <span className={fullThemeData?.description?.length > 400 ? "CSSLoader_text-sm" : ""}>
                     {fullThemeData?.description || (
                       <i
                         style={{
@@ -280,9 +280,9 @@ export const ExpandedViewPage: VFC = () => {
                   </span>
                 </Focusable>
                 {/* Targets */}
-                <Focusable className="flex-col gap-1/4">
-                  <span className="bold">Targets</span>
-                  <Focusable className="flex gap-1/4">
+                <Focusable className="CSSLoader_flex-col CSSLoader_gap-1/4">
+                  <span className="CSSLoader_bold">Targets</span>
+                  <Focusable className="CSSLoader_flex CSSLoader_gap-1/4">
                     {fullThemeData.targets.map((e) => (
                       <DialogButton
                         onOKActionDescription={`View Other "${e}" Themes`}
@@ -292,7 +292,7 @@ export const ExpandedViewPage: VFC = () => {
                           setGlobalState("forceScrollBackUp", true);
                           Navigation.NavigateBack();
                         }}
-                        className="target-text"
+                        className="CSSLoader_target-text"
                       >
                         {e}
                       </DialogButton>
@@ -303,9 +303,9 @@ export const ExpandedViewPage: VFC = () => {
             </Focusable>
           </ScrollPanelGroup>
           {/* Buttons */}
-          <Focusable className="flex flex-col gap-1 buttons-container">
-            <div className="button-bg flex justify-between items-center">
-              <div className="flex gap-1/4 items-center">
+          <Focusable className="CSSLoader_flex-col CSSLoader_gap-1 CSSLoader_buttons-container">
+            <div className="CSSLoader_button-bg CSSLoader_flex CSSLoader_justify-between CSSLoader_items-center">
+              <div className="CSSLoader_flex CSSLoader_gap-1/4 CSSLoader_items-center">
                 {isStarred ? <FaStar /> : <FaRegStar />}
                 {/* Need to make the text size smaller or else it wraps */}
                 <span style={{ fontSize: fullThemeData.starCount >= 100 ? "0.75em" : "1em" }}>
@@ -314,30 +314,30 @@ export const ExpandedViewPage: VFC = () => {
                 </span>
               </div>
               <DialogButton
-                className="star-button"
+                className="CSSLoader_star-button"
                 onClick={toggleStar}
                 disabled={blurStarButton || !apiFullToken}
               >
-                <div className="flex items-center justify-center gap-1/4">
+                <div className="CSSLoader_flex CSSLoader_items-center CSSLoader_justify-center CSSLoader_gap-1/4">
                   <span>
                     {!apiFullToken ? "Log In to Star" : isStarred ? "Unstar Theme" : "Star Theme"}
                   </span>
                 </div>
               </DialogButton>
             </div>
-            <div className="flex flex-col gap-1/4 button-bg">
-              <span className="install-text">Install {fullThemeData.displayName}</span>
-              <span className="bold">
+            <div className="CSSLoader_flex-col CSSLoader_gap-1/4 CSSLoader_button-bg">
+              <span className="CSSLoader_install-text">Install {fullThemeData.displayName}</span>
+              <span className="CSSLoader_bold">
                 {shortenNumber(fullThemeData.download.downloadCount) ??
                   fullThemeData.download.downloadCount}{" "}
                 Download
                 {fullThemeData.download.downloadCount === 1 ? "" : "s"}
               </span>
-              <Focusable className="install-button-container">
+              <Focusable className="CSSLoader_install-button-container">
                 <DialogButton
                   // @ts-ignore
                   ref={downloadButtonRef}
-                  className="blue-button"
+                  className="CSSLoader_blue-button"
                   disabled={isInstalling}
                   onClick={() => {
                     installTheme(fullThemeData.id);
@@ -360,9 +360,9 @@ export const ExpandedViewPage: VFC = () => {
                         />
                       );
                     }}
-                    className="configure-button"
+                    className="CSSLoader_configure-button"
                   >
-                    <ImCog className="absolute-center" />
+                    <ImCog className="CSSLoader_absolute-center" />
                   </DialogButton>
                 )}
               </Focusable>

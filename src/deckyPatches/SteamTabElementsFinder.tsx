@@ -1,21 +1,13 @@
 import { getGamepadNavigationTrees } from "@decky/ui";
 
-export function getElementFromNavID(navID: string) {
-  const all = getGamepadNavigationTrees();
-  if (!all) return null;
-  const tree = all?.find((e: any) => e.m_ID == navID);
-  if (!tree) return null;
-  return tree.Root.Element;
-}
-export function getSP() {
-  return getElementFromNavID("root_1_");
-}
-export function getQAM() {
-  return getElementFromNavID("QuickAccess-NA");
-}
-export function getMainMenu() {
-  return getElementFromNavID("MainNavMenuContainer");
-}
-export function getRootElements() {
-  return [getSP(), getQAM(), getMainMenu()].filter((e) => e);
+const rootIds = ["root_1_", "QuickAccess-NA", "MainNavMenuContainer"];
+
+export function getRootDocuments() {
+  const documents = new Set<Document>();
+  for (const tree of getGamepadNavigationTrees() ?? []) {
+    if (!rootIds.includes(tree.m_ID)) continue;
+    const root = tree.Root?.Element;
+    if (root?.nodeType === Node.ELEMENT_NODE) documents.add(root.ownerDocument);
+  }
+  return documents;
 }
