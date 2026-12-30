@@ -1,47 +1,29 @@
 import { classMap } from "@decky/ui";
+import { callBackendAs, toast } from "../python";
 
 export var classHashMap = new Map<string, string>();
 
-export function initializeClassHashMap() {
-  const withoutLocalizationClasses = classMap.filter((module) => Object.keys(module).length < 1000);
+function isNameMap(value: unknown): value is Record<string, string> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
-  const allClasses = withoutLocalizationClasses
-    .map((module) => {
-      let filteredModule: Record<string, string> = {};
-      Object.entries(module).forEach(([propertyName, value]) => {
-        // Filter out things that start with a number (eg: Breakpoints like 800px)
-        // I have confirmed the new classes don't start with numbers
-        if (isNaN(Number(value.charAt(0)))) {
-          filteredModule[propertyName] = value;
-        }
-      });
-      return filteredModule;
-    })
-    .filter((module) => {
-      // Some modules will be empty after the filtering, remove those
-      return Object.keys(module).length > 0;
-    });
+/** Fills the map from Decky's class modules at once, then from CSS Loader's class mappings, which name almost every class. */
+export async function initializeClassHashMap() {
+  const map = new Map<string, string>();
+  // Skip localization tables; they are not class modules.
+  for (const module of classMap.filter((m) => Object.keys(m).length < 1000)) {
+    for (const [name, hash] of Object.entries(module)) {
+      // Skip non-class values such as breakpoints ("800px"); class hashes never start with a digit.
+      if (typeof hash !== "string" || !isNaN(Number(hash.charAt(0)))) continue;
+      if (!map.has(hash)) map.set(hash, name);
+    }
+  }
+  classHashMap = map;
 
-  const mappings = allClasses.reduce<Record<string, string[]>>((acc, cur) => {
-    Object.entries(cur).forEach(([property, value]) => {
-      if (acc[property]) {
-        acc[property].push(value);
-      } else {
-        acc[property] = [value];
-      }
-    });
-    return acc;
-  }, {});
-
-  const hashMapNoDupes = Object.entries<string[]>(mappings).reduce<Map<string, string>>(
-    (acc, entry) => {
-      if (entry[1].length === 1) {
-        acc.set(entry[1][0], entry[0]);
-      }
-      return acc;
-    },
-    new Map()
-  );
-
-  classHashMap = hashMapNoDupes;
+  const res = await callBackendAs(isNameMap, "get_class_names");
+  if (!res.success) {
+    toast("Unminify Mode", `Using Decky class names only: ${res.result}`);
+    return;
+  }
+  for (const [hash, name] of Object.entries(res.result)) map.set(hash, name);
 }

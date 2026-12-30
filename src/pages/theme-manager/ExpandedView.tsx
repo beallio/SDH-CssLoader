@@ -19,6 +19,7 @@ import { AuthorViewModalRoot } from "../../components/Modals/AuthorViewModal";
 import { ExpandedViewStyles } from "../../components/Styles";
 import { StatusMessage } from "../../components/StatusMessage";
 import { shortenNumber } from "../../logic/numbers";
+import { missingImageUrl } from "../../logic/missingImage";
 import { FaRegStar, FaStar } from "react-icons/fa";
 
 export const ExpandedViewPage: VFC = () => {
@@ -225,7 +226,7 @@ export const ExpandedViewPage: VFC = () => {
                     src={
                       fullThemeData.images.length > 0
                         ? `${apiUrl}/blobs/${fullThemeData.images?.[focusedImage]?.id}`
-                        : `https://share.deckthemes.com/cssplaceholder.png`
+                        : missingImageUrl
                     }
                     alt={
                       fullThemeData.images.length > 0

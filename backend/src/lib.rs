@@ -7,6 +7,7 @@ use decky_plugin::{Context, Env, serde_json::Value};
 use model::{
     CSS_LOADER_VER, ClassMappings, FLAG_KEEP_DEPENDENCIES, FLAG_PRESET, Inject, Theme,
     default_mappings, dependency_names, load_class_mappings, parse_class_mappings,
+    readable_class_names,
 };
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{Map, json};
@@ -662,6 +663,12 @@ async fn dispatch(backend: &Arc<Backend>, method: &str, args: Vec<Value>) -> Res
             require_count(method, &args, 0, 0)?;
             Ok(backend.core.lock().await.mapping_status())
         }
+        "get_class_names" => {
+            require_count(method, &args, 0, 0)?;
+            Ok(json!(readable_class_names(
+                &backend.core.lock().await.class_mappings
+            )))
+        }
         "is_standalone" => {
             require_count(method, &args, 0, 0)?;
             Ok(Value::Bool(false))
@@ -783,6 +790,7 @@ pub async fn dispatch_http(
         | "dummy_function"
         | "fetch_class_mappings"
         | "get_mapping_status"
+        | "get_class_names"
         | "is_standalone" => &[],
         "set_theme_state" => &[
             ("name", Value::Null, true),
