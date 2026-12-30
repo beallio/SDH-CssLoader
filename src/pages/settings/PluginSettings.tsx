@@ -19,7 +19,8 @@ import { booleanStoreWrite, stringStoreWrite } from "../../backend/pythonMethods
 import { disableUnminifyMode, enableUnminifyMode } from "../../deckyPatches/UnminifyMode";
 
 export function PluginSettings() {
-  const { navPatchInstance, unminifyModeOn, setGlobalState } = useCssLoaderState();
+  const { navPatchInstance, unminifyModeOn, showQamUpdateRow, setGlobalState } =
+    useCssLoaderState();
   const [serverOn, setServerOn] = useState<boolean>(false);
   const [watchOn, setWatchOn] = useState<boolean>(false);
   const [betaTranslationsOn, setBetaTranslationsOn] = useState<string>("-1");
@@ -70,6 +71,11 @@ export function PluginSettings() {
   async function setWatch(enabled: boolean) {
     await toggleWatchState(enabled, false);
     await fetchWatchState();
+  }
+
+  async function setShowQamUpdateRow(enabled: boolean) {
+    setGlobalState("showQamUpdateRow", enabled);
+    await booleanStoreWrite("showQamUpdateRow", enabled);
   }
 
   async function setServer(enabled: boolean) {
@@ -182,6 +188,14 @@ export function PluginSettings() {
           label="Enable Nav Patch"
           description="Fixes issues with themes that attempt to hide elements of the UI"
           onChange={setNav}
+        />
+      </Focusable>
+      <Focusable>
+        <ToggleField
+          checked={showQamUpdateRow}
+          label="Show Update Row in Quick Access"
+          description="Displays a quick Update All button in the Quick Access Menu when theme updates are available"
+          onChange={setShowQamUpdateRow}
         />
       </Focusable>
       <Focusable>

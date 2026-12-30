@@ -1,16 +1,24 @@
-import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
+import { ButtonItem, PanelSection, PanelSectionRow, SteamSpinner } from "@decky/ui";
 import { definePlugin, routerHook } from "@decky/api";
 import { useEffect, useState } from "react";
 import * as python from "./python";
 import * as api from "./api";
+import { FaSyncAlt } from "react-icons/fa";
 import { RiPaintFill } from "react-icons/ri";
 
 import { ThemeManagerRouter } from "./pages/theme-manager";
 import { CssLoaderContextProvider, CssLoaderState, useCssLoaderState } from "./state";
-import { MOTDDisplay, PresetSelectionDropdown, QAMThemeToggleList, TitleView } from "./components";
+import {
+  MOTDDisplay,
+  PresetSelectionDropdown,
+  QAMThemeToggleList,
+  QAMUpdateRow,
+  TitleView,
+} from "./components";
 import { ExpandedViewPage } from "./pages/theme-manager/ExpandedView";
 import { Flags, Theme } from "./ThemeTypes";
 import { dummyFunction, getInstalledThemes, reloadBackend } from "./python";
+import { parseBooleanSetting } from "./logic";
 import { bulkThemeUpdateCheck } from "./logic/bulkThemeUpdateCheck";
 import { disableNavPatch, enableNavPatch } from "./deckyPatches/NavPatch";
 import { SettingsPageRouter } from "./pages/settings/SettingsPageRouter";
@@ -49,34 +57,15 @@ function Content() {
       <MOTDDisplay />
       <PanelSection title="Themes">
         {backendStatus === "loading" ? (
-          <PanelSectionRow>Loading…</PanelSectionRow>
+          <PanelSectionRow>
+            <div style={{ display: "flex", justifyContent: "center", padding: "12px 0" }}>
+              <SteamSpinner style={{ width: "24px", height: "24px" }} />
+            </div>
+          </PanelSectionRow>
         ) : backendStatus === "ok" ? (
           <>
-            <style>
-              {`
-              .CSSLoader_QAMTab_NavButton {
-                height: 2em !important;
-                width: 1.5em !important;
-                min-width: 1.5em !important;
-                position: relative !important;
-                border-radius: 10% !important;
-              }
-              .CSSLoader_QAMTab_NavContainer {
-                display: flex;
-                align-items: center;
-                justify-content: start;
-                gap: 0.5em;
-                padding: 0.5em 0 !important;
-              }
-              .CSSLoader_QAMTab_NavButtonIcon {
-                position: absolute;
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%); 
-              }
-            `}
-            </style>
             {localThemeList.length > 0 && <PresetSelectionDropdown />}
+            <QAMUpdateRow />
             <QAMThemeToggleList />
           </>
         ) : (
@@ -87,10 +76,21 @@ function Content() {
             </span>
           </PanelSectionRow>
         )}
-
+      </PanelSection>
+      <PanelSection>
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={() => reload()}>
-            Refresh
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+              }}
+            >
+              <FaSyncAlt aria-hidden="true" />
+              <span>Refresh</span>
+            </div>
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
@@ -148,6 +148,11 @@ export default definePlugin(() => {
     if (id) {
       state.setGlobalState("hiddenMotd", id);
     }
+  });
+
+  // QAM Update Row visibility (defaults to true when unset)
+  python.resolve(python.storeRead("showQamUpdateRow"), (value: string) => {
+    state.setGlobalState("showQamUpdateRow", parseBooleanSetting(value, true));
   });
 
   // Nav Patch

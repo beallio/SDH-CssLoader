@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UpdateStatus } from "../ThemeTypes";
-import { markInstalled } from "./updateStatuses.ts";
+import { getOutdatedThemeIds, markInstalled } from "./updateStatuses.ts";
 
 test("Update All keeps earlier successes and other entries", () => {
   const remote = { id: "x", name: "x", version: "2" } as unknown as UpdateStatus[2];
@@ -21,4 +21,18 @@ test("Update All keeps earlier successes and other entries", () => {
     ["c", "installed", false],
     ["local", "local", false],
   ]);
+});
+
+test("getOutdatedThemeIds returns unique outdated IDs present in localThemes", () => {
+  const remote = { id: "x", name: "x", version: "2" } as unknown as UpdateStatus[2];
+  const statuses: UpdateStatus[] = [
+    ["a", "outdated", remote],
+    ["b", "installed", remote],
+    ["a", "outdated", remote],
+    ["missing", "outdated", remote],
+    ["local", "local", false],
+    ["c", "outdated", remote],
+  ];
+  const localThemes = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "local" }];
+  assert.deepEqual(getOutdatedThemeIds(statuses, localThemes), ["a", "c"]);
 });

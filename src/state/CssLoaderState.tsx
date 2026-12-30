@@ -52,6 +52,7 @@ interface PublicCssLoaderState {
   browserCardSize: number;
   backendVersion: number;
   hiddenMotd: string;
+  showQamUpdateRow: boolean;
 }
 
 interface PublicCssLoaderContext extends PublicCssLoaderState {
@@ -145,6 +146,7 @@ export class CssLoaderState {
   private backendVersion: number = 6;
   private hiddenMotd: string = "";
   private unminifyModeOn: boolean = false;
+  private showQamUpdateRow: boolean = true;
 
   // You can listen to this eventBus' 'stateUpdate' event and use that to trigger a useState or other function that causes a re-render
   public eventBus = new EventTarget();
@@ -167,6 +169,7 @@ export class CssLoaderState {
       isInstalling: this.isInstalling,
       hiddenMotd: this.hiddenMotd,
       unminifyModeOn: this.unminifyModeOn,
+      showQamUpdateRow: this.showQamUpdateRow,
 
       navPatchInstance: this.navPatchInstance,
       currentExpandedTheme: this.currentExpandedTheme,

@@ -25,6 +25,7 @@ export function TitleView({ onDocsClick }: { onDocsClick?: () => {} }) {
         boxShadow: "none",
         alignItems: "center",
         justifyContent: "space-between",
+        gap: "6px",
       }}
       className={staticClasses.Title}
     >
@@ -41,20 +42,25 @@ export function TitleView({ onDocsClick }: { onDocsClick?: () => {} }) {
             transform: scale(1);
           }
         }
+        .CSSLoader_TitleView_IconButton {
+          height: 36px !important;
+          width: 36px !important;
+          min-width: 36px !important;
+          padding: 0 !important;
+          border-radius: 4px !important;
+          display: flex !important;
+          align-items: center;
+          justify-content: center;
+          background: rgba(255, 255, 255, 0.08);
+        }
         `}
       </style>
       <div style={{ marginRight: "auto" }}>CSS Loader</div>
       <DialogButton
         {...{ "aria-label": "Open Store" }}
         onOKActionDescription="Open Store"
+        className="CSSLoader_TitleView_IconButton"
         style={{
-          height: "40px",
-          width: "40px",
-          minWidth: 0,
-          padding: "0",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
           animation: localThemeList.length === 0 ? "onboarding 1s infinite ease-in-out" : "",
         }}
         onClick={onStoreClick}
@@ -64,15 +70,7 @@ export function TitleView({ onDocsClick }: { onDocsClick?: () => {} }) {
       <DialogButton
         {...{ "aria-label": "Settings" }}
         onOKActionDescription="Settings"
-        style={{
-          height: "40px",
-          width: "40px",
-          minWidth: 0,
-          padding: "0",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
+        className="CSSLoader_TitleView_IconButton"
         onClick={onSettingsClick}
       >
         <BsGearFill style={{ display: "block" }} />
