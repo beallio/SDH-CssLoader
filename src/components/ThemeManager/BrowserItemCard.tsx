@@ -1,9 +1,9 @@
-import { FC } from "react";
-import { useCssLoaderState } from "../../state";
+import { memo, MutableRefObject, Ref } from "react";
+import { globalState } from "../../python";
 import { Theme } from "../../ThemeTypes";
 import { Focusable, Navigation } from "@decky/ui";
 import { AiOutlineDownload } from "react-icons/ai";
-import { PartialCSSThemeInfo, ThemeQueryRequest } from "../../apiTypes";
+import { PartialCSSThemeInfo } from "../../apiTypes";
 import { FaBullseye, FaDownload, FaStar } from "react-icons/fa";
 import { shortenNumber } from "../../logic/numbers";
 import { missingImageUrl } from "../../logic/missingImage";
@@ -14,36 +14,38 @@ const cardWidth: Record<number, number> = {
   3: 260,
 };
 
-export const VariableSizeCard: FC<{
-  data: PartialCSSThemeInfo;
-  cols: number;
-  searchOpts?: ThemeQueryRequest;
-  prevSearchOptsVarName?: string;
-  refPassthrough?: any;
-  onClick?: () => void;
-}> = ({
+export type CardInstallStatus = "installed" | "outdated" | "uninstalled";
+
+export function themeInstallStatus(
+  localThemeList: Theme[],
+  themeObj: PartialCSSThemeInfo
+): CardInstallStatus {
+  const local = localThemeList.find(
+    (e) => e.name === themeObj.name && e.author === themeObj.specifiedAuthor
+  );
+  if (!local) return "uninstalled";
+  return local.version === themeObj.version ? "installed" : "outdated";
+}
+
+// Props only, no global-state subscription: a store page re-renders only the cards whose props changed.
+export const VariableSizeCard = memo(function VariableSizeCard({
   data: e,
   cols: size,
+  installStatus,
+  apiUrl,
   refPassthrough = undefined,
-  searchOpts,
-  prevSearchOptsVarName,
   onClick,
-}) => {
-  const { localThemeList, apiUrl, setGlobalState } = useCssLoaderState();
-  function checkIfThemeInstalled(themeObj: PartialCSSThemeInfo) {
-    const filteredArr: Theme[] = localThemeList.filter(
-      (e: Theme) => e.name === themeObj.name && e.author === themeObj.specifiedAuthor
-    );
-    if (filteredArr.length > 0) {
-      if (filteredArr[0].version === themeObj.version) {
-        return "installed";
-      } else {
-        return "outdated";
-      }
-    } else {
-      return "uninstalled";
-    }
-  }
+  beforeOpen,
+}: {
+  data: PartialCSSThemeInfo;
+  cols: number;
+  installStatus: CardInstallStatus;
+  apiUrl: string;
+  refPassthrough?: MutableRefObject<HTMLElement | undefined> | null;
+  onClick?: () => void;
+  /** Runs before the default open action, for example to save the search. */
+  beforeOpen?: () => void;
+}) {
   function imageURLCreator(): string {
     if (e?.images[0]?.id && e.images[0].id !== "MISSING") {
       return `${apiUrl}/blobs/${e?.images[0].id}`;
@@ -51,8 +53,6 @@ export const VariableSizeCard: FC<{
       return missingImageUrl;
     }
   }
-
-  const installStatus = checkIfThemeInstalled(e);
 
   return (
     <>
@@ -64,17 +64,16 @@ export const VariableSizeCard: FC<{
         )}
         <Focusable
           className={`CSSLoader_ThemeCard_Container`}
-          ref={refPassthrough}
+          // Callers keep HTMLElement refs for focus(); Focusable's typing wants a div ref.
+          ref={refPassthrough as unknown as Ref<HTMLDivElement>}
           focusWithinClassName="gpfocuswithin"
           onActivate={() => {
             if (onClick) {
               onClick();
               return;
             }
-            if (searchOpts && prevSearchOptsVarName) {
-              setGlobalState(prevSearchOptsVarName, searchOpts);
-            }
-            setGlobalState("currentExpandedTheme", e);
+            beforeOpen?.();
+            globalState!.setGlobalState("currentExpandedTheme", e);
             Navigation.Navigate("/cssloader/expanded-view");
           }}
         >
@@ -115,4 +114,4 @@ export const VariableSizeCard: FC<{
       </div>
     </>
   );
-};
+});

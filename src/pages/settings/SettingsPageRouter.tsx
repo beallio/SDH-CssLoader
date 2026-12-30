@@ -4,10 +4,7 @@ import { RiPaintFill, RiSettings2Fill } from "react-icons/ri";
 import { ThemeSettings } from "./ThemeSettings";
 import { PresetSettings } from "./PresetSettings";
 import { PluginSettings } from "./PluginSettings";
-import { Credits } from "./Credits";
-import { AiFillGithub, AiFillHeart } from "react-icons/ai";
-import { DonatePage } from "./DonatePage";
-import { FaFolder, FaGithub, FaHeart } from "react-icons/fa";
+import { FaFolder } from "react-icons/fa";
 
 export function SettingsPageRouter() {
   return (
@@ -83,20 +80,6 @@ export function SettingsPageRouter() {
             route: "/cssloader/settings/plugin",
 
             content: <PluginSettings />,
-          },
-          {
-            title: "Donate",
-            icon: <FaHeart />,
-            route: "/cssloader/settings/donate",
-
-            content: <DonatePage />,
-          },
-          {
-            title: "Credits",
-            icon: <FaGithub />,
-            route: "/cssloader/settings/credits",
-
-            content: <Credits />,
           },
         ]}
       ></SidebarNavigation>
