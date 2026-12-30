@@ -1014,6 +1014,35 @@ fn resolve_versioned_mappings(
     })
 }
 
+/// Maps each current Steam class hash to the name theme authors write, such as `gamepadui_BasicUiRoot`.
+/// Prefers `module_Name`; otherwise the shortest old name that does not start with `_`.
+pub fn readable_class_names(mappings: &HashMap<String, String>) -> HashMap<String, String> {
+    fn rank(name: &str) -> (bool, usize, &str) {
+        let module_name = name.split_once('_').is_some_and(|(module, class)| {
+            !module.is_empty()
+                && module
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                && !class.is_empty()
+                && !class.contains('_')
+        });
+        (!module_name, name.len(), name)
+    }
+    let mut result: HashMap<String, String> = HashMap::new();
+    for (old, hash) in mappings {
+        if old.starts_with('_') || old == hash {
+            continue;
+        }
+        match result.get(hash) {
+            Some(best) if rank(best) <= rank(old) => {}
+            _ => {
+                result.insert(hash.clone(), old.clone());
+            }
+        }
+    }
+    result
+}
+
 pub fn dependency_names(dependencies: &Value) -> Vec<String> {
     match dependencies {
         Value::Object(values) => values.keys().cloned().collect(),
@@ -1082,6 +1111,28 @@ pub fn now_seconds() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readable_class_names_prefer_module_name() {
+        let mappings: HashMap<String, String> = [
+            ("_T8kX7Odg_Error", "RIhu1Bjuhgs-"),
+            ("broadcastsettings_Error_2uics", "RIhu1Bjuhgs-"),
+            ("broadcastsettings_Error_", "RIhu1Bjuhgs-"),
+            ("broadcastsettings_Error", "RIhu1Bjuhgs-"),
+            ("Error", "RIhu1Bjuhgs-"),
+            ("_2uics0eUp59Ojh_Pg23Ks8", "RIhu1Bjuhgs-"),
+            ("_onlyhash", "x1"),
+            ("Plain", "x2"),
+            ("LongerPlain", "x2"),
+        ]
+        .into_iter()
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        .collect();
+        let names = readable_class_names(&mappings);
+        assert_eq!(names["RIhu1Bjuhgs-"], "broadcastsettings_Error");
+        assert_eq!(names["x2"], "Plain");
+        assert!(!names.contains_key("x1"));
+    }
 
     #[test]
     fn versioned_mappings_prefer_exact_even_on_the_other_branch() {

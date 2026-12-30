@@ -6,6 +6,7 @@ import { AiOutlineDownload } from "react-icons/ai";
 import { PartialCSSThemeInfo, ThemeQueryRequest } from "../../apiTypes";
 import { FaBullseye, FaDownload, FaStar } from "react-icons/fa";
 import { shortenNumber } from "../../logic/numbers";
+import { missingImageUrl } from "../../logic/missingImage";
 
 const cardWidth: Record<number, number> = {
   5: 152,
@@ -47,7 +48,7 @@ export const VariableSizeCard: FC<{
     if (e?.images[0]?.id && e.images[0].id !== "MISSING") {
       return `${apiUrl}/blobs/${e?.images[0].id}`;
     } else {
-      return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='100'%3E%3Crect width='160' height='100' fill='%231b2838'/%3E%3Ctext x='80' y='55' font-family='sans-serif' font-size='14' fill='%238f98a6' text-anchor='middle'%3ENo Image%3C/text%3E%3C/svg%3E";
+      return missingImageUrl;
     }
   }
 

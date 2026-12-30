@@ -21,6 +21,7 @@ async fn main() -> std::io::Result<()> {
             rpc(c, a, "fetch_class_mappings")
         })
         .method("get_mapping_status", |c, a| rpc(c, a, "get_mapping_status"))
+        .method("get_class_names", |c, a| rpc(c, a, "get_class_names"))
         .method("is_standalone", |c, a| rpc(c, a, "is_standalone"))
         .method("set_theme_state", |c, a| rpc(c, a, "set_theme_state"))
         .method("set_patch_of_theme", |c, a| rpc(c, a, "set_patch_of_theme"))

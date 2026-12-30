@@ -44,7 +44,13 @@ export function enableUnminifyMode(): boolean {
     toast("CSS Loader", "Could not enable Unminify Mode: no Steam UI root was found.");
     return false;
   }
-  if (!mutationObservers.size) initializeClassHashMap();
+  if (!mutationObservers.size) {
+    void initializeClassHashMap().then(() => {
+      for (const doc of mutationObservers.keys()) {
+        for (const element of doc.getElementsByTagName("*")) unminifyElement(element);
+      }
+    });
+  }
   for (const doc of documents) {
     if (mutationObservers.has(doc)) continue;
     for (const element of doc.getElementsByTagName("*")) unminifyElement(element);
