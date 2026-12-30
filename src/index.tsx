@@ -190,8 +190,7 @@ export default definePlugin(() => {
     ),
     icon: <RiPaintFill />,
     onDismount: () => {
-      const { updateCheckTimeout } = state.getPublicState();
-      if (updateCheckTimeout) clearTimeout(updateCheckTimeout);
+      python.clearUpdateCheckTimeout();
       disableUnminifyMode();
       disableNavPatch();
       // Without this, a reinstalled plugin keeps rendering these pages from the old build.

@@ -59,6 +59,13 @@ export function resolve(promise: Promise<any>, setter: any) {
   })();
 }
 
+let updateCheckTimeout: ReturnType<typeof setTimeout> | undefined;
+
+export function clearUpdateCheckTimeout() {
+  clearTimeout(updateCheckTimeout);
+  updateCheckTimeout = undefined;
+}
+
 export async function scheduleCheckForUpdates() {
   const setGlobalState = globalState!.setGlobalState.bind(globalState);
   function recursiveCheck() {
@@ -82,7 +89,7 @@ export async function scheduleCheckForUpdates() {
       }
       recursiveCheck();
     }, 5 * 60 * 1000);
-    setGlobalState("updateCheckTimeout", timeout);
+    updateCheckTimeout = timeout;
   }
   // Initially setting it
   // 24hrs from now

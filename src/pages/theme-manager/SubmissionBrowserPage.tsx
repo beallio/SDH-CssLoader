@@ -23,7 +23,7 @@ export function SubmissionsPage() {
           }}
         >
           <span style={{ fontSize: "1.5em", fontWeight: "bold" }}>You Are Not Logged In!</span>
-          <span>Link your deck to your deckthemes.com account to sync Starred Themes</span>
+          <span>Link your deck to your deckthemes.com account to see your submissions</span>
         </div>
       </>
     );

@@ -41,6 +41,8 @@ export function FullscreenProfileEntry({
           {/* Update Button */}
           {updateStatus === "outdated" && (
             <DialogButton
+              {...{ "aria-label": "Update Theme" }}
+              onOKActionDescription="Update Theme"
               style={{
                 marginRight: "8px",
                 minWidth: "calc(50% - 8px)",
@@ -67,6 +69,8 @@ export function FullscreenProfileEntry({
             </span>
           )}
           <DialogButton
+            {...{ "aria-label": "Delete Theme" }}
+            onOKActionDescription="Delete Theme"
             style={{
               minWidth: "calc(50% - 8px)",
               maxWidth: "calc(50% - 8px)",

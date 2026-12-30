@@ -8,8 +8,10 @@ import {
 import { fetchNoCors } from "@decky/api";
 import { useEffect, useMemo, useState } from "react";
 import { SiKofi, SiPatreon } from "react-icons/si";
+import { useCssLoaderState } from "../../state";
 
 export function DonatePage() {
+  const { apiUrl } = useCssLoaderState();
   const [loaded, setLoaded] = useState<boolean>(false);
   const [supporters, setSupporters] = useState<string>("");
 
@@ -24,7 +26,7 @@ export function DonatePage() {
   }, [supporters]);
 
   function fetchSupData() {
-    fetchNoCors("https://api.deckthemes.com/patrons", { method: "GET" })
+    fetchNoCors(`${apiUrl}/patrons`, { method: "GET" })
       .then((res) => {
         if (res.status === 200) {
           return res.text();
@@ -43,7 +45,7 @@ export function DonatePage() {
   }
   useEffect(() => {
     fetchSupData();
-  }, []);
+  }, [apiUrl]);
   return (
     <div>
       <style>

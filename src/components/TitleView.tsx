@@ -45,6 +45,8 @@ export function TitleView({ onDocsClick }: { onDocsClick?: () => {} }) {
       </style>
       <div style={{ marginRight: "auto" }}>CSS Loader</div>
       <DialogButton
+        {...{ "aria-label": "Open Store" }}
+        onOKActionDescription="Open Store"
         style={{
           height: "40px",
           width: "40px",
@@ -60,6 +62,8 @@ export function TitleView({ onDocsClick }: { onDocsClick?: () => {} }) {
         <FaDownload style={{ display: "block" }} />
       </DialogButton>
       <DialogButton
+        {...{ "aria-label": "Settings" }}
+        onOKActionDescription="Settings"
         style={{
           height: "40px",
           width: "40px",

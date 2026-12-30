@@ -64,7 +64,7 @@ export function QAMThemeToggleList() {
         >
           <FaEyeSlash />
           <div>
-            {unpinnedThemes.length} theme{unpinnedThemes.length > 1 ? "s are" : "is"} hidden.
+            {unpinnedThemes.length} theme{unpinnedThemes.length > 1 ? "s are" : " is"} hidden.
           </div>
         </div>
       )}

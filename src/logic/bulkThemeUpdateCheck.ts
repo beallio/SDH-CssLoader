@@ -2,7 +2,6 @@ import { Theme, UpdateStatus } from "../ThemeTypes";
 import { genericGET } from "../api";
 import { MinimalCSSThemeInfo } from "../apiTypes";
 import { globalState } from "../python";
-const apiUrl = "https://api.deckthemes.com";
 
 async function fetchThemeIDS(idsToQuery: string[]): Promise<MinimalCSSThemeInfo[]> {
   const queryStr = "?ids=" + idsToQuery.join(".");
