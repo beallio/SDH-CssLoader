@@ -97,10 +97,10 @@ export function QAMThemeToggleList() {
           border-left: 2px solid rgba(255, 255, 255, 0.14);
         }
         .CSSLoader_QAM_PatchGroup .${gamepadDialogClasses.Field} {
-          margin-left: 0 !important;
-          margin-right: -8px !important;
-          padding-left: 4px !important;
-          padding-right: 8px !important;
+          margin-left: -8px !important;
+          margin-right: -16px !important;
+          padding-left: 12px !important;
+          padding-right: 16px !important;
         }
         /* Steam gives QAM sliders a 270px minimum and each notch 24px; both are too wide for the indented group. */
         .CSSLoader_QAM_PatchGroup .${gamepadDialogClasses.FieldChildrenWithIcon} {
