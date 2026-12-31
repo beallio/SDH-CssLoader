@@ -102,6 +102,21 @@ export function QAMThemeToggleList() {
           padding-left: 4px !important;
           padding-right: 8px !important;
         }
+        /* Steam gives QAM sliders a 270px minimum and each notch 24px; both are too wide for the indented group. */
+        .CSSLoader_QAM_PatchGroup .${gamepadDialogClasses.FieldChildrenWithIcon} {
+          min-width: 0 !important;
+        }
+        /* 12px is half the slider handle, so the ticks stay under the handle. */
+        .CSSLoader_QAM_PatchGroup .SliderControl ~ .Panel {
+          padding: 0 12px !important;
+        }
+        .CSSLoader_QAM_PatchGroup .SliderControl ~ .Panel > * {
+          min-width: 0 !important;
+        }
+        .CSSLoader_QAM_PatchGroup .SliderControl ~ .Panel:has(> :nth-child(11)) > * > * {
+          font-size: 9px !important;
+          letter-spacing: 0 !important;
+        }
         .CSSLoader_QAM_HiddenThemesLabel {
           display: inline-flex;
           align-items: center;
